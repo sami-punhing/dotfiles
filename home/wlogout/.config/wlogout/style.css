@@ -12,8 +12,15 @@ button {
   background-size: 25%;
 }
 button:hover, button:focus { color: @mango_hover_fg; background-color: @mango_hover_bg; border-color: @mango_hover_bg; outline-style: none; }
-#lock { background-image: image(url("/usr/share/wlogout/icons/lock.png")); }
-#logout { background-image: image(url("/usr/share/wlogout/icons/logout.png")); }
-#suspend { background-image: image(url("/usr/share/wlogout/icons/suspend.png")); }
-#reboot { background-image: image(url("/usr/share/wlogout/icons/reboot.png")); }
-#shutdown { background-image: image(url("/usr/share/wlogout/icons/shutdown.png")); }
+/* Icons follow the theme: written by `theme` from its templates
+ * (the -hover ones are drawn on the accent). */
+#lock { background-image: image(url("/home/punhing/.config/wlogout/icons/lock.svg")); }
+#lock:hover, #lock:focus { background-image: image(url("/home/punhing/.config/wlogout/icons/lock-hover.svg")); }
+#logout { background-image: image(url("/home/punhing/.config/wlogout/icons/logout.svg")); }
+#logout:hover, #logout:focus { background-image: image(url("/home/punhing/.config/wlogout/icons/logout-hover.svg")); }
+#suspend { background-image: image(url("/home/punhing/.config/wlogout/icons/suspend.svg")); }
+#suspend:hover, #suspend:focus { background-image: image(url("/home/punhing/.config/wlogout/icons/suspend-hover.svg")); }
+#reboot { background-image: image(url("/home/punhing/.config/wlogout/icons/reboot.svg")); }
+#reboot:hover, #reboot:focus { background-image: image(url("/home/punhing/.config/wlogout/icons/reboot-hover.svg")); }
+#shutdown { background-image: image(url("/home/punhing/.config/wlogout/icons/shutdown.svg")); }
+#shutdown:hover, #shutdown:focus { background-image: image(url("/home/punhing/.config/wlogout/icons/shutdown-hover.svg")); }
