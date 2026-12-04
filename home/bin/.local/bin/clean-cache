@@ -34,7 +34,14 @@ pkg_cache=/var/cache/pacman/pkg
 yay_cache=${XDG_CACHE_HOME:-$HOME/.cache}/yay
 paru_cache=${XDG_CACHE_HOME:-$HOME/.cache}/paru
 
-bytes() { du -sb "$1" 2>/dev/null | cut -f1 || echo 0; }
+# bytes DIR: its size. du exits non-zero when it can't read a few files (as in
+# yay's build folders) but still prints the total, so its status is ignored.
+bytes() {
+    local n
+    n=$(du -sb -- "$1" 2>/dev/null | tail -1 | cut -f1)
+    [[ $n =~ ^[0-9]+$ ]] || n=0
+    echo "$n"
+}
 human() { numfmt --to=iec --suffix=B "${1:-0}"; }
 
 # What would go from the pacman cache, in bytes (paccache's dry run).
