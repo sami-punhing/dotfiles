@@ -93,6 +93,29 @@ skip() {
     return 1
 }
 
+# adopt_file REL PKG: copy ~/REL into the package, then swap the file for a
+# link to that copy in one step (a rename). The path is never missing, not
+# even for a moment: apps that watch their config, like Mango, would
+# otherwise reload with their built-in defaults while it is gone.
+adopt_file() {
+    local rel=$1 pkg=$2 src="$HOME/$1" dest="$packages/$2/$1" target tmp
+    mkdir -p "$(dirname "$dest")" || return 1
+    cp -p -- "$src" "$dest" || return 1
+    target=$(realpath -s -m --relative-to="$(dirname "$src")" "$dest")
+    tmp="$(dirname "$src")/.dots-link.$$"
+    if ln -s -- "$target" "$tmp" && mv -T -f -- "$tmp" "$src"; then
+        return 0
+    fi
+    rm -f -- "$tmp" "$dest"
+    return 1
+}
+
+# reload_mango: ask a running Mango to read its config again.
+reload_mango() {
+    command -v mmsg >/dev/null || return 0
+    mmsg dispatch reload_config >/dev/null 2>&1 || true
+}
+
 # Folders that never become one app's package as a whole.
 shared_dir() {
     case $1 in
@@ -166,6 +189,7 @@ link() {
         stow --no-folding -d "$packages" -t "$HOME" --restow "$pkg" ||
             fail "stow could not link $pkg; its files are safe in $packages/$pkg"
     done
+    ((dry)) || reload_mango
 }
 
 # Folders the repo looks after: every folder that holds a file from a
@@ -332,11 +356,10 @@ cmd_save() {
     say ""
     ask "Save all of this and upload it to GitHub?" || { say "Nothing was saved."; return 1; }
 
-    # Adopt: move each new file into its package; it is linked back below.
+    # Adopt: copy each new file into its package and link it in place.
     if [[ -n $adopt ]]; then
         while IFS=$'\t' read -r rel pkg; do
-            mkdir -p "$packages/$pkg/$(dirname "$rel")"
-            mv "$HOME/$rel" "$packages/$pkg/$rel"
+            adopt_file "$rel" "$pkg" || warn "could not add ~/$rel (it is left as it was)"
         done <<<"$adopt"
     fi
     # Deleted in ~: delete from the repo too, or link back. Default no,
@@ -578,24 +601,18 @@ cmd_add() {
         if ((dry)); then
             say "  move ~/$rel -> home/$pkg/$rel"
         else
-            mkdir -p "$packages/$pkg/$(dirname "$rel")"
-            mv -- "$HOME/$rel" "$packages/$pkg/$rel" || fail "could not move ~/$rel"
+            adopt_file "$rel" "$pkg" || fail "could not add ~/$rel (it is left as it was)"
         fi
         touched+=("$pkg")
     done
     mapfile -t touched < <(printf '%s\n' "${touched[@]}" | sort -u)
     ((dry)) && return 0
-    # Link back. If stow fails, put every file of that package back where it was.
+    # The links are in place already; stow records them as its own.
     for pkg in "${touched[@]}"; do
-        if ! stow --no-folding -d "$packages" -t "$HOME" --restow "$pkg"; then
-            warn "stow could not link $pkg; putting its files back where they were"
-            for line in "${moves[@]}"; do
-                [[ ${line##*$'\t'} == "$pkg" ]] || continue
-                rel=${line%%$'\t'*}
-                mv -- "$packages/$pkg/$rel" "$HOME/$rel"
-            done
-        fi
+        stow --no-folding -d "$packages" -t "$HOME" --restow "$pkg" ||
+            warn "stow could not take over the links of $pkg (they work anyway)"
     done
+    reload_mango
     say "Added ${#moves[@]} file(s) to: ${touched[*]}. Run \`dots save\` to upload them."
 }
 
