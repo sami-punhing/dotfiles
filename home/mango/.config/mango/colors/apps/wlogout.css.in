@@ -1,6 +1,0 @@
-@define-color mango_bg @wlogout.background_rgba@;
-@define-color mango_button_bg @wlogout.button_rgba@;
-@define-color mango_fg @base.foreground@;
-@define-color mango_border @base.border@;
-@define-color mango_hover_bg @base.accent@;
-@define-color mango_hover_fg @base.background@;

@@ -1,4 +1,5 @@
 7zip
+adw-gtk-theme
 baobab
 base
 base-devel
@@ -46,6 +47,7 @@ power-profiles-daemon
 python-dbus
 python-gobject
 python-pipx
+qt6ct
 qtractor
 rmpc
 rofi

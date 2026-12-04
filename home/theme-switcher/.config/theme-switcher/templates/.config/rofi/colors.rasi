@@ -1,0 +1,14 @@
+/* Rofi colours. Written by the `theme` script from
+ * ~/.config/theme-switcher/templates/.config/rofi/colors.rasi; edit that.
+ * A colour with 8 digits ends in its opacity (BF = 75%, 26 = 15%). */
+* {
+    background:        #{{colors.surface_container.default.hex_stripped}}BF;
+    background-alt:    #{{colors.surface_container_highest.default.hex_stripped}}99;
+    foreground:        {{colors.on_surface.default.hex}};
+    selected:          #{{colors.primary.default.hex_stripped}}26;
+    active:            #{{colors.primary.default.hex_stripped}}12;
+    urgent:            #{{colors.error.default.hex_stripped}}66;
+    window-background: #{{colors.surface_container_lowest.default.hex_stripped}}D9;
+    border-color:      {{colors.primary.default.hex}};
+    black:             {{colors.surface.default.hex}};
+}

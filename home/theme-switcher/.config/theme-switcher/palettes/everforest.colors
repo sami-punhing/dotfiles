@@ -1,0 +1,39 @@
+# Everforest Dark, medium contrast (official palette,
+# github.com/sainnhe/everforest/blob/master/palette.md), green accent.
+# Every colour here is one of Everforest's own. Same names as monochrome.colors.
+# Aqua and yellow are the second and third colours.
+
+primary = #A7C080
+on_primary = #2D353B
+# bg_green: Everforest's own tinted background for green
+primary_container = #425047
+on_primary_container = #D3C6AA
+secondary = #83C092
+on_secondary = #2D353B
+tertiary = #DBBC7F
+on_tertiary = #2D353B
+
+error = #E67E80
+on_error = #2D353B
+
+# bg_dim, bg0 ... bg3
+surface_container_lowest = #232A2E
+surface_container_low = #232A2E
+surface = #2D353B
+surface_container = #343F44
+surface_container_high = #3D484D
+surface_container_highest = #475258
+
+# fg, grey2, grey1, bg4
+on_surface = #D3C6AA
+on_surface_variant = #9DA9A0
+outline = #859289
+outline_variant = #4F585E
+shadow = #232A2E
+
+red = #E67E80
+green = #A7C080
+yellow = #DBBC7F
+blue = #7FBBB3
+magenta = #D699B6
+cyan = #83C092

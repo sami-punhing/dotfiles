@@ -12,7 +12,7 @@ window#waybar {
   min-height: 36px;
   background: @mango_bar_bg;
   color: @mango_fg;
-  border-bottom: 2px solid @mango_fg;
+  border-bottom: 2px solid @mango_accent;
 }
 
 /* Compact module spacing */
@@ -42,7 +42,7 @@ min-width: 0;
 min-height: 0;
 padding: 0;
 margin: 9px 4px;
-border-left: 1.5px solid #FFFFFF;
+border-left: 1.5px solid @mango_muted;
 }
 
 /* Workspaces */
@@ -118,7 +118,7 @@ padding-right: 10px;
 
 #pulseaudio.muted,
 #pulseaudio.sink-muted {
-color: #FFFFFF;
+color: @mango_muted;
 }
 
 /* Power */

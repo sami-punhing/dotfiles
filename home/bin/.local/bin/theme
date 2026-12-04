@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# theme: switch the whole desktop to one colour theme.
+#
+#   theme gruvbox         switch to Gruvbox (or catppuccin, everforest, monochrome)
+#   theme                 list the themes and show the active one
+#   theme --list          print the theme names, one per line
+#   theme --current       print the active theme's name
+#
+# Fixed colours only: each theme is one palette file, nothing is worked out
+# from the wallpaper, so a switch is a few sed runs and some signals.
+#
+# Where things live (THEME_DIR, default ~/.config/theme-switcher):
+#   palettes/<name>.colors   the theme's colours, lines of "name = #hex"
+#   templates/               shaped like your home folder:
+#                            templates/.config/kitty/colors.conf is written to
+#                            ~/.config/kitty/colors.conf. Placeholders such as
+#                            {{colors.primary.default.hex}} (#RRGGBB) or
+#                            {{colors.primary.default.hex_stripped}} (RRGGBB)
+#                            are replaced by the palette's colours.
+#
+# What a switch does:
+#   1. Picks the wallpaper: the first picture in ~/Pictures/Wallpapers/<theme>/,
+#      unless the current wallpaper is already in that folder.
+#   2. Fills every template into a scratch folder; only if all came out
+#      complete are they moved into place, so a failure changes nothing.
+#   3. Saves the theme name in ~/.config/current-theme, shows the wallpaper and
+#      asks the running apps to reload (apps that aren't running are skipped).
+#   4. Colours the Papirus folder icons to match the accent.
+
+set -euo pipefail
+
+theme_dir=${THEME_DIR:-$HOME/.config/theme-switcher}
+palettes="$theme_dir/palettes"
+templates="$theme_dir/templates"
+current_file="$HOME/.config/current-theme"
+# The wallpaper script (Super+W) keeps the current wallpaper here; `theme`
+# changes it through that script, so the lock screen and login follow too.
+wallpaper_file="${XDG_STATE_HOME:-$HOME/.local/state}/wallpaper/current"
+wallpaper_cmd="$HOME/.config/mango/scripts/wallpaper/wallpaper"
+walls=${WALLPAPER_DIR:-$HOME/Pictures/Wallpapers}
+
+theme_names() {
+    local file
+    for file in "$palettes"/*.colors; do
+        [[ -e $file ]] && basename "$file" .colors
+    done
+    return 0
+}
+
+is_theme() { grep -qxF -- "$1" < <(theme_names); }
+
+active_theme() {
+    if [[ -f $current_file ]]; then cat "$current_file"; fi
+}
+
+list_themes() {
+    local name active
+    active=$(active_theme)
+    while IFS= read -r name; do
+        if [[ $name == "$active" ]]; then echo "$name (active)"; else echo "$name"; fi
+    done < <(theme_names)
+}
+
+case ${1:-} in
+    "") list_themes; exit 0 ;;
+    --list) theme_names; exit 0 ;;
+    --current) active_theme; exit 0 ;;
+    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+
+name=$1
+if ! is_theme "$name"; then
+    echo "theme: no theme called '$name'. Available themes:" >&2
+    list_themes >&2
+    exit 1
+fi
+
+# Step 1: which wallpaper goes with this theme. Re-applying the same theme,
+# or a wallpaper already in the theme's folder, keeps the current one.
+wallpaper=""
+[[ -f $wallpaper_file ]] && wallpaper=$(<"$wallpaper_file")
+if [[ $name != "$(active_theme)" && $wallpaper != "$walls/$name/"* ]]; then
+    first=$(find -L "$walls/$name" -maxdepth 1 -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) \
+        2>/dev/null | sort | head -n 1 || true)
+    if [[ -n $first ]]; then wallpaper=$first; fi
+fi
+
+# Step 2: fill the templates. A palette line "primary = #FFFFFF" becomes two
+# sed rules:
+#   {{colors.primary.default.hex}}          -> #FFFFFF
+#   {{colors.primary.default.hex_stripped}} -> FFFFFF
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+declare -A colors=()
+while IFS= read -r line; do
+    [[ $line =~ ^[[:space:]]*([a-z_]+)[[:space:]]*=[[:space:]]*#([0-9A-Fa-f]{6})[[:space:]]*$ ]] || continue
+    colors[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
+done <"$palettes/$name.colors"
+
+sed_rules=()
+for key in "${!colors[@]}"; do
+    hex=${colors[$key]}
+    sed_rules+=(-e "s/{{colors\.$key\.default\.hex}}/#$hex/g")
+    sed_rules+=(-e "s/{{colors\.$key\.default\.hex_stripped}}/$hex/g")
+done
+
+failed=0
+while IFS= read -r -d '' template; do
+    relative=${template#"$templates"/}
+    filled="$scratch/$relative"
+    mkdir -p "$(dirname "$filled")"
+    sed "${sed_rules[@]}" "$template" >"$filled"
+    if grep -q '{{colors\.' "$filled"; then
+        echo "theme: $name has no colour for: $(grep -o '{{colors\.[^}]*}}' "$filled" | sort -u | tr '\n' ' ')(in $relative)" >&2
+        failed=1
+    fi
+done < <(find "$templates" -type f -print0)
+if [[ $failed -ne 0 ]]; then
+    echo "theme: nothing was changed; fix the palette and run it again." >&2
+    exit 1
+fi
+
+# Move the filled files into place. Each one is copied next to its target and
+# then renamed over it, so an app never reads a half-written file.
+while IFS= read -r -d '' filled; do
+    target="$HOME/${filled#"$scratch/"}"
+    mkdir -p "$(dirname "$target")"
+    cp "$filled" "$target.tmp"
+    mv -f "$target.tmp" "$target"
+done < <(find "$scratch" -type f -print0)
+
+# The hue (0-359) of a colour given as six hex digits, or nothing for a grey
+# (less than 20% saturated).
+hue_of() {
+    local hex=$1 r g b max min delta
+    r=$((16#${hex:0:2})) g=$((16#${hex:2:2})) b=$((16#${hex:4:2}))
+    max=$(( r > g ? (r > b ? r : b) : (g > b ? g : b) ))
+    min=$(( r < g ? (r < b ? r : b) : (g < b ? g : b) ))
+    delta=$((max - min))
+    if (( max == 0 || delta * 100 / max < 20 )); then return 0; fi
+    if (( max == r )); then echo $(( (60 * (g - b) / delta + 360) % 360 ))
+    elif (( max == g )); then echo $(( 120 + 60 * (b - r) / delta ))
+    else echo $(( 240 + 60 * (r - g) / delta )); fi
+}
+
+# Folder icons in the accent colour.
+#
+# Papirus ships every folder icon in about 25 colours (folder-blue.svg,
+# folder-grey.svg, ...). papirus-folders picks one by changing files in
+# /usr/share/icons, which needs your password. Instead, this makes a small
+# Papirus-Dark folder in ~/.local/share/icons holding only links named
+# folder.svg, folder-music.svg, ... that point at the chosen colour's icons.
+# Icon lookups check your home folder first and fall back to /usr/share for
+# everything else, so no password, and updates can't undo it.
+#
+# The colour is the Papirus one nearest the accent: grey when the accent has
+# almost no colour (Monochrome), otherwise the closest hue.
+folder_color() {
+    local hue best=grey best_gap=999 entry gap
+    hue=$(hue_of "$1")
+    if [[ -z $hue ]]; then echo grey; return; fi
+    for entry in red:0 deeporange:14 orange:30 yellow:45 green:88 teal:168 cyan:187 \
+        blue:212 indigo:232 violet:262 magenta:288 pink:340 red:360; do
+        gap=$(( hue - ${entry#*:} )); gap=${gap#-}
+        if (( gap < best_gap )); then best_gap=$gap; best=${entry%%:*}; fi
+    done
+    echo "$best"
+}
+
+color_folders() {
+    local color=$1 system=${PAPIRUS_DIR:-/usr/share/icons/Papirus-Dark}
+    local mine="$HOME/.local/share/icons/Papirus-Dark" size file base real n target names targets i made
+    [[ -f $system/index.theme ]] || return 0          # Papirus not installed
+    # Only ever replace a folder this script made (it holds .made-by-theme).
+    if [[ -e $mine && ! -e $mine/.made-by-theme ]]; then
+        echo "theme: $mine was not made by theme; folder colours left alone." >&2
+        return 0
+    fi
+    # Same colour as last time: the links are already right.
+    [[ $(cat "$mine/.made-by-theme" 2>/dev/null) == "$color" && -e $mine/index.theme ]] && return 0
+    rm -rf "$mine"
+    mkdir -p "$mine"
+    touch "$mine/.made-by-theme"     # holds the colour once every link is made
+    ln -s "$system/index.theme" "$mine/index.theme"
+    # Every size Papirus has folder icons in: apps pick the size nearest what
+    # they draw, so a missing size would show the default colour.
+    for size in "$system"/*/places/; do
+        size=${size%/places/}
+        size=${size##*/}
+        real=$(cd "$system/$size/places" && pwd -P)
+        mkdir -p "$mine/$size/places"
+        for file in "$real/"{folder,user}-"$color"{-*,}.svg; do
+            [[ -e $file ]] || continue
+            base=${file##*/}
+            ln -sf "$file" "$mine/$size/places/${base/-$color/}"
+        done
+        # Papirus also has other names for the same folders, as links
+        # (inode-directory.svg -> folder.svg is the one file managers ask for).
+        # Those point at its default (blue) icons, so copy each one whose
+        # target we have, a few rounds for links to links.
+        names=() targets=()
+        while IFS=$'\t' read -r n target; do
+            [[ $target == */* ]] && continue
+            names+=("$n") targets+=("$target")
+        done < <(find "$real" -maxdepth 1 -type l -printf '%f\t%l\n')
+        for _ in 1 2 3; do
+            made=0
+            for i in "${!names[@]}"; do
+                [[ -e $mine/$size/places/${names[i]} || -L $mine/$size/places/${names[i]} ]] && continue
+                [[ -e $mine/$size/places/${targets[i]} ]] || continue
+                ln -s "${targets[i]}" "$mine/$size/places/${names[i]}"
+                made=1
+            done
+            ((made)) || break
+        done
+    done
+    echo "$color" >"$mine/.made-by-theme"
+    rm -f "$HOME/.cache/icon-cache.kcache"
+}
+
+running() { pgrep -x "$1" >/dev/null 2>&1; }
+have() { command -v "$1" >/dev/null; }
+
+# Step 3: remember the theme and wallpaper, show the wallpaper, reload what is running.
+echo "$name" >"$current_file"
+if [[ -n $wallpaper && $wallpaper != "$(cat "$wallpaper_file" 2>/dev/null)" ]]; then
+    if [[ -x $wallpaper_cmd && -n ${WAYLAND_DISPLAY:-} ]]; then
+        "$wallpaper_cmd" set "$wallpaper" >/dev/null || true
+    else
+        mkdir -p "$(dirname "$wallpaper_file")"
+        echo "$wallpaper" >"$wallpaper_file"
+    fi
+fi
+
+# GTK 4 / libadwaita apps also read this; keeps them dark.
+if have gsettings; then
+    gsettings set org.gnome.desktop.interface color-scheme prefer-dark 2>/dev/null || true
+fi
+# Mango window borders.
+if running mango && have mmsg; then
+    mmsg dispatch reload_config >/dev/null 2>&1 || true
+fi
+# Waybar reloads its style on signal USR2.
+if running waybar; then pkill -USR2 -x waybar || true; fi
+# SwayNC notifications and panel.
+if running swaync && have swaync-client; then swaync-client --reload-css >/dev/null || true; fi
+# mako re-reads its config (and the colours file it includes).
+if running mako && have makoctl; then makoctl reload >/dev/null 2>&1 || true; fi
+# kitty re-reads its config on signal USR1.
+if running kitty; then pkill -USR1 -x kitty || true; fi
+# btop re-reads its config (and theme) on USR2, cava its colours on USR2.
+if running btop; then pkill -USR2 -x btop || true; fi
+if running cava; then pkill -USR2 -x cava || true; fi
+
+# Step 4: folder icons last, a moment after the bar and borders.
+color_folders "$(folder_color "${colors[primary]:-808080}")"
+
+# Not reloaded on purpose:
+#   rmpc watches its own files (enable_config_hot_reload).
+#   swaylock, rofi and wlogout read their colours each time they open.
+#   GTK and Qt apps pick up the colours, and the new folder icons, when you
+#   restart them.
+
+echo "Theme: $name"

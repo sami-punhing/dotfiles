@@ -1,0 +1,15 @@
+/* Waybar colours. Written by the `theme` script from
+ * ~/.config/theme-switcher/templates/.config/waybar/colors.css; edit that.
+ * Same names style.css always used, now filled from the active theme. */
+@define-color mango_fg {{colors.on_surface.default.hex}};
+@define-color mango_muted {{colors.outline.default.hex}};
+@define-color mango_inactive {{colors.outline_variant.default.hex}};
+@define-color mango_accent {{colors.primary.default.hex}};
+@define-color mango_active_bg {{colors.primary.default.hex}};
+@define-color mango_active_fg {{colors.on_primary.default.hex}};
+@define-color mango_hover_bg {{colors.surface_container_highest.default.hex}};
+@define-color mango_hover_fg {{colors.on_surface.default.hex}};
+@define-color mango_border {{colors.outline_variant.default.hex}};
+@define-color mango_urgent {{colors.error.default.hex}};
+@define-color mango_bar_bg alpha({{colors.surface.default.hex}}, 0.78);
+@define-color mango_tooltip_bg alpha({{colors.surface.default.hex}}, 0.94);

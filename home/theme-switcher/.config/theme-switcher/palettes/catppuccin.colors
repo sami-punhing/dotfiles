@@ -1,0 +1,37 @@
+# Catppuccin Mocha (official palette, catppuccin.com/palette), Lavender accent.
+# Every colour here is one of Mocha's own. Same names as monochrome.colors.
+# Mauve and Pink, Lavender's neighbours, are the second and third colours.
+
+primary = #B4BEFE
+on_primary = #1E1E2E
+primary_container = #45475A
+on_primary_container = #B4BEFE
+secondary = #CBA6F7
+on_secondary = #1E1E2E
+tertiary = #F5C2E7
+on_tertiary = #1E1E2E
+
+error = #F38BA8
+on_error = #1E1E2E
+
+# Crust, Mantle, Base, Surface 0-2
+surface_container_lowest = #11111B
+surface_container_low = #181825
+surface = #1E1E2E
+surface_container = #313244
+surface_container_high = #45475A
+surface_container_highest = #585B70
+
+# Text, Subtext 1, Overlay 1, Surface 2
+on_surface = #CDD6F4
+on_surface_variant = #BAC2DE
+outline = #7F849C
+outline_variant = #585B70
+shadow = #11111B
+
+red = #F38BA8
+green = #A6E3A1
+yellow = #F9E2AF
+blue = #89B4FA
+magenta = #F5C2E7
+cyan = #94E2D5

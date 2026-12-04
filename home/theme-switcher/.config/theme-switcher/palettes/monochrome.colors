@@ -1,0 +1,43 @@
+# Monochrome: greys, with bright white as the accent.
+# One colour per line: name = #hex. Copied from David's Monochrome. The
+# names are the roles the templates use. The last six (red ... cyan) are only
+# used for the terminal's 16 colours.
+
+# Accent (selected things, focused window, active buttons)
+primary = #FFFFFF
+on_primary = #121212
+primary_container = #4A4A4A
+on_primary_container = #FFFFFF
+secondary = #A0A0A0
+on_secondary = #121212
+tertiary = #C8C8C8
+on_tertiary = #121212
+
+# Errors (the one real colour Monochrome keeps)
+error = #E06C75
+on_error = #121212
+
+# Backgrounds, darkest to lightest
+surface_container_lowest = #0A0A0A
+surface = #121212
+surface_container_low = #171717
+surface_container = #1C1C1C
+surface_container_high = #242424
+surface_container_highest = #2E2E2E
+
+# Text and lines
+on_surface = #D4D4D4
+on_surface_variant = #9A9A9A
+outline = #6E6E6E
+# outline_variant: faint lines (#333333 barely showed on the background)
+outline_variant = #404040
+shadow = #000000
+
+# Terminal colours. Red, green and yellow are muted but still read as red,
+# green and yellow, so errors, OK and warnings stay apart (they were near grey).
+red = #C97B7B
+green = #9CB98F
+yellow = #CDBB8A
+blue = #888888
+magenta = #9E9E9E
+cyan = #B2B2B2
