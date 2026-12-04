@@ -3,9 +3,10 @@
 #
 #   dots status            what changed since the last save, in plain words
 #   dots save [MSG]        add new files, then commit everything and upload it
-#   dots pull              download changes made elsewhere (David's edits, your
-#                          other PC) and link them into ~
-#   dots sync [MSG]        pull, then save: both sides end up the same
+#   dots sync [MSG]        the one command: get David's changes, link every
+#                          config, write missing theme colours, reload Mango
+#                          and Waybar, then save and upload your own changes
+#   dots pull              the same without saving yours
 #   dots undo [--all]      put changed files back as they were at the last save
 #   dots add PATH...       start looking after a new config file or folder
 #   dots link              link every config into ~ (for a fresh install)
@@ -95,8 +96,8 @@ skip() {
 
 # adopt_file REL PKG: copy ~/REL into the package, then swap the file for a
 # link to that copy in one step (a rename). The path is never missing, not
-# even for a moment: apps that watch their config, like Mango, would
-# otherwise reload with their built-in defaults while it is gone.
+# even for a moment: Mango watches its config and reloads its built-in
+# defaults (no binds, yellow borders) if a file is gone when it looks.
 adopt_file() {
     local rel=$1 pkg=$2 src="$HOME/$1" dest="$packages/$2/$1" target tmp
     mkdir -p "$(dirname "$dest")" || return 1
@@ -110,10 +111,19 @@ adopt_file() {
     return 1
 }
 
-# reload_mango: ask a running Mango to read its config again.
-reload_mango() {
-    command -v mmsg >/dev/null || return 0
-    mmsg dispatch reload_config >/dev/null 2>&1 || true
+# reload_desktop: Mango re-reads its config and Waybar its style, through
+# the same script as Super+Shift+R. Only inside a running Mango session.
+reload_desktop() {
+    ((dry)) && return 0
+    pgrep -x mango >/dev/null 2>&1 || return 0
+    local script="$HOME/.config/mango/scripts/utilities/reload"
+    if [[ -x $script ]]; then
+        "$script" >/dev/null 2>&1 || true
+    else
+        mmsg dispatch reload_config >/dev/null 2>&1 || true
+        pkill -USR2 -x waybar 2>/dev/null || true
+    fi
+    say "Reloaded Mango and Waybar."
 }
 
 # Folders that never become one app's package as a whole.
@@ -186,10 +196,11 @@ link() {
             say "Would link $pkg"
             continue
         fi
-        stow --no-folding -d "$packages" -t "$HOME" --restow "$pkg" ||
+        # --stow only adds missing links; links already in place stay put
+        # (--restow would remove them for a moment, and Mango would notice).
+        stow --no-folding -d "$packages" -t "$HOME" --stow "$pkg" ||
             fail "stow could not link $pkg; its files are safe in $packages/$pkg"
     done
-    ((dry)) || reload_mango
 }
 
 # Folders the repo looks after: every folder that holds a file from a
@@ -401,13 +412,14 @@ pull_quiet() {
         say "  dots pull --mine     keep your lines"
         say "  dots pull --theirs   take the lines from GitHub (David's edit)"
     else
-        say "Could not download from GitHub (no network?). Nothing was changed."
+        say "Could not download from GitHub (no network?)."
+        return 2
     fi
     return 1
 }
 
 cmd_pull() {
-    local strategy="" before after changed pkgs=()
+    local strategy="" before after changed=""
     case ${1:-} in
         --mine) strategy=theirs ;;    # during a rebase, "theirs" is your own commit
         --theirs) strategy=ours ;;    # and "ours" is what came from GitHub
@@ -423,38 +435,51 @@ cmd_pull() {
         git_ add -A && git_ commit -q -m "Save before pull $(date '+%Y-%m-%d %H:%M')"
     fi
     before=$(git_ rev-parse HEAD)
-    pull_quiet "$strategy" || return 1
+    local offline=0
+    pull_quiet "$strategy"
+    case $? in
+        0) ;;
+        2) offline=1; say "Doing the upkeep with what is here." ;;   # still tidy up
+        *) return 1 ;;                                    # a clash: you pick first
+    esac
     after=$(git_ rev-parse HEAD)
     if [[ $before == "$after" ]]; then
-        say "Already up to date."
-        return 0
+        ((offline)) || say "No new changes from GitHub."
+    else
+        changed=$(git_ diff --name-only "$before" "$after" -- home)
+        if [[ -n $changed ]]; then
+            say "Downloaded:"
+            git_ diff --name-status "$before" "$after" -- home | while IFS=$'\t' read -r code path _; do
+                case $code in A) code="new    " ;; D) code="deleted" ;; *) code="changed" ;; esac
+                say "  $code ~/${path#home/*/}"
+            done
+        fi
+        # Links to files deleted on the other side.
+        local gone_path rel
+        while IFS= read -r gone_path; do
+            [[ -n $gone_path ]] || continue
+            rel=${gone_path#home/*/}
+            [[ -L $HOME/$rel && ! -e $HOME/$rel ]] && rm -f "$HOME/$rel"
+        done < <(git_ diff --name-only --diff-filter=D "$before" "$after" -- home)
     fi
-    changed=$(git_ diff --name-only "$before" "$after" -- home)
-    if [[ -n $changed ]]; then
-        say "Downloaded:"
-        git_ diff --name-status "$before" "$after" -- home | while IFS=$'\t' read -r code path _; do
-            case $code in A) code="new    " ;; D) code="deleted" ;; *) code="changed" ;; esac
-            say "  $code ~/${path#home/*/}"
-        done
-    fi
-    mapfile -t pkgs < <(sed -n 's|^home/\([^/]*\)/.*|\1|p' <<<"$changed" | sort -u)
+    upkeep "$changed"
+}
+
+# upkeep [CHANGED]: everything that keeps ~ in step with the repo. Links
+# every config (new wallpapers, scripts and apps included), removes links to
+# files that are gone, writes the theme colour files (all of them when the
+# theme switcher changed, else only missing ones), then reloads the desktop.
+upkeep() {
+    local changed=${1:-} pkgs=()
+    mapfile -t pkgs < <(package_list)
     link "${pkgs[@]}"
-    # Links to files deleted on the other side.
-    local gone_path rel
-    while IFS= read -r gone_path; do
-        [[ -n $gone_path ]] || continue
-        rel=${gone_path#home/*/}
-        [[ -L $HOME/$rel && ! -e $HOME/$rel ]] && rm -f "$HOME/$rel"
-    done < <(git_ diff --name-only --diff-filter=D "$before" "$after" -- home)
     remove_dead_links
-    # A change to the theme switcher shows straight away, and colour files
-    # that are missing (a fresh pull) are written before anything reads them.
     if grep -q '^home/theme-switcher/' <<<"$changed"; then
         apply_theme
     else
         apply_theme --if-missing
     fi
-    say "Done. Reload your desktop to see config changes (open apps may need a restart)."
+    reload_desktop
 }
 
 cmd_sync() {
@@ -610,10 +635,9 @@ cmd_add() {
     ((dry)) && return 0
     # The links are in place already; stow records them as its own.
     for pkg in "${touched[@]}"; do
-        stow --no-folding -d "$packages" -t "$HOME" --restow "$pkg" ||
+        stow --no-folding -d "$packages" -t "$HOME" --stow "$pkg" ||
             warn "stow could not take over the links of $pkg (they work anyway)"
     done
-    reload_mango
     say "Added ${#moves[@]} file(s) to: ${touched[*]}. Run \`dots save\` to upload them."
 }
 
@@ -645,9 +669,9 @@ cmd_link() {
     local pkgs=()
     mapfile -t pkgs < <(package_list)
     ((${#pkgs[@]})) || fail "no packages in $packages"
-    link "${pkgs[@]}"
-    ((dry)) || say "Linked: ${pkgs[*]}"
-    apply_theme --if-missing
+    ((dry)) && { link "${pkgs[@]}"; return 0; }
+    upkeep
+    say "Linked: ${pkgs[*]}"
 }
 
 # --- main -------------------------------------------------------------------
@@ -667,6 +691,6 @@ case ${1:-status} in
     add) shift; cmd_add "$@" ;;
     link) cmd_link ;;
     __package_for) p=$(realpath -s -m -- "$2"); package_for "${p#"$HOME"/}" ;;   # for setup-dotfiles.sh
-    -h | --help | help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h | --help | help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) fail "unknown command '$1' (try: dots status, save, pull, sync, undo, add, link)" ;;
 esac
