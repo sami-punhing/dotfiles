@@ -116,7 +116,13 @@ while IFS= read -r -d '' template; do
         echo "theme: $name has no colour for: $(grep -o '{{colors\.[^}]*}}' "$filled" | sort -u | tr '\n' ' ')(in $relative)" >&2
         failed=1
     fi
-done < <(find "$templates" -type f -print0)
+done < <(find -L "$templates" -type f -print0)
+# The templates are links (stow), hence find -L above. No file at all means
+# the templates folder is missing or empty: say so instead of doing nothing.
+if [[ -z $(find "$scratch" -type f -print -quit) ]]; then
+    echo "theme: no templates found in $templates; nothing was changed." >&2
+    exit 1
+fi
 if [[ $failed -ne 0 ]]; then
     echo "theme: nothing was changed; fix the palette and run it again." >&2
     exit 1
