@@ -1,0 +1,148 @@
+
+@import "colors.css";
+
+* {
+  font-family: "FiraMono Nerd Font";
+  font-size: 15px;
+  font-weight: bold;
+  min-height: 0;
+}
+
+window#waybar {
+  min-height: 36px;
+  background: @mango_bar_bg;
+  color: @mango_fg;
+  border-bottom: 2px solid @mango_fg;
+}
+
+/* Compact module spacing */
+#workspaces,
+#window,
+#tray,
+#custom-network-menu,
+#pulseaudio,
+#custom-brightness,
+#battery,
+#clock,
+#custom-power {
+padding: 0 6px;
+margin: 0 1px;
+color: @mango_fg;
+}
+
+/* Floating separators */
+#custom-divider-left-before-clock,
+#custom-divider-left-before-tray,
+#custom-divider-right-before-audio,
+#custom-divider-right-before-brightness,
+#custom-divider-right-before-power {
+color: transparent;
+font-size: 1px;
+min-width: 0;
+min-height: 0;
+padding: 0;
+margin: 9px 4px;
+border-left: 1.5px solid #FFFFFF;
+}
+
+/* Workspaces */
+#workspaces button {
+color: @mango_muted;
+padding: 0 5px;
+border-radius: 0;
+}
+
+#workspaces button.active {
+color: @mango_active_fg;
+background: @mango_active_bg;
+}
+
+#workspaces button.empty {
+color: @mango_inactive;
+}
+
+#workspaces button.urgent,
+#battery.critical {
+color: @mango_urgent;
+}
+
+#workspaces button:hover {
+background: @mango_hover_bg;
+color: @mango_hover_fg;
+box-shadow: none;
+}
+
+/* Window */
+#window {
+color: @mango_fg;
+}
+
+/* Media */
+#mpd,
+#mpris {
+padding: 5px 7px;
+margin: 0 1px;
+color: @mango_fg;
+}
+
+#mpris {
+padding: 0 8px;
+}
+
+#mpris.playing,
+#mpris.paused {
+color: @mango_fg;
+}
+
+#custom-media {
+color: @mango_fg;
+padding: 0 6px;
+margin: 0;
+}
+
+#custom-media.playing,
+#custom-media.stopped {
+color: @mango_fg;
+}
+
+#custom-media.paused {
+color: @mango_muted;
+}
+
+/* Audio */
+#pulseaudio {
+font-family: "FiraMono Nerd Font";
+padding-left: 6px;
+padding-right: 10px;
+}
+
+#pulseaudio.muted,
+#pulseaudio.sink-muted {
+color: #FFFFFF;
+}
+
+/* Power */
+#custom-power {
+margin-right: 8px;
+}
+
+#custom-power:hover {
+background: @mango_muted;
+}
+
+/* Tooltips */
+tooltip {
+  background: @mango_tooltip_bg;
+  border: 1px solid @mango_border;
+  color: @mango_fg;
+}
+
+/* Remove borders from modules */
+#custom-network-menu,
+#pulseaudio,
+#custom-brightness,
+#clock,
+#custom-power,
+#custom-media {
+border: none;
+}

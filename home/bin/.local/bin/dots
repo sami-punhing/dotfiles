@@ -1,0 +1,629 @@
+#!/usr/bin/env bash
+# dots: look after your dotfiles repo without typing git commands.
+#
+#   dots status            what changed since the last save, in plain words
+#   dots save [MSG]        add new files, then commit everything and upload it
+#   dots pull              download changes made elsewhere (David's edits, your
+#                          other PC) and link them into ~
+#   dots sync [MSG]        pull, then save: both sides end up the same
+#   dots undo [--all]      put changed files back as they were at the last save
+#   dots add PATH...       start looking after a new config file or folder
+#   dots link              link every config into ~ (for a fresh install)
+#
+# How it works: your configs live in the repo, under home/<app>/, laid out
+# like your home folder. ~/.config/kitty/kitty.conf is a link to
+# <repo>/home/kitty/.config/kitty/kitty.conf, so editing either edits both,
+# and git remembers every saved version, so a mistake is never final.
+#
+# New files: `dots save` looks in the folders the repo already looks after
+# (for example ~/.config/kitty or ~/.local/bin) for real files that are not
+# links yet. It moves each into the repo and puts a link in its place. A
+# config for a brand new app needs `dots add ~/.config/<app>` once.
+#
+# Deleted files: delete a file in ~ (its link) and `dots save` asks whether to
+# delete it from the repo too; delete it in the repo and its link goes away.
+#
+# Colour files written by the `theme` switcher are never added: they come
+# from its templates and change with every theme.
+
+set -uo pipefail
+
+here=$(dirname "$(readlink -f "$0")")
+repo=${DOTS_REPO:-$(cd "$here/../../../.." && pwd)}   # this file is home/bin/.local/bin/dots
+packages="$repo/home"
+dry=0
+max_size=$((2 * 1024 * 1024))        # bigger files are not configs
+max_picture=$((50 * 1024 * 1024))    # GitHub refuses files over 100 MB
+
+say() { printf '%s\n' "$*"; }
+warn() { printf 'dots: %s\n' "$*" >&2; }
+fail() { warn "$*"; exit 1; }
+ask() {   # ask "question": true on y/yes
+    local answer
+    printf '%s [y/N] ' "$1"
+    read -r answer || return 1
+    [[ ${answer,,} == y || ${answer,,} == yes ]]
+}
+git_() { git -C "$repo" "$@"; }
+need_repo() { [[ -d $repo/.git ]] || fail "no git repo at $repo"; }
+home_real=$(cd "$HOME" && pwd -P)
+
+# --- what is never put in the repo ------------------------------------------
+
+# Home-relative paths the `theme` switcher writes: one per template, plus its
+# own state files. Read from the templates in the repo and in ~, and a short
+# built-in list so they stay out even before the switcher is installed.
+declare -A generated=()
+load_generated() {
+    local dir rel
+    for dir in "$packages/theme-switcher/.config/theme-switcher/templates" \
+               "${THEME_DIR:-$HOME/.config/theme-switcher}/templates"; do
+        [[ -d $dir ]] || continue
+        while IFS= read -r rel; do generated[$rel]=1; done < <(find -L "$dir" -type f -printf '%P\n')
+    done
+    for rel in .config/gtk-3.0/gtk.css .config/gtk-4.0/gtk.css \
+               .config/qt5ct/colors/theme.conf .config/qt6ct/colors/theme.conf \
+               .config/current-theme .config/current-wallpaper; do
+        generated[$rel]=1
+    done
+}
+load_generated
+
+# skip REL: true for a file (home-relative path) that must stay out of git.
+skip() {
+    local rel=$1 path="$HOME/$1" size limit=$max_size
+    [[ -n ${generated[$rel]:-} ]] && return 0
+    case ${rel##*/} in
+        *.bak | *.bak-* | *~ | *.tmp | *.swp | *.log | *.lock | *.pid | *.state | *.sock) return 0 ;;
+        fish_variables | bookmarks | current-layout | settings.toml | lazy-lock.json) return 0 ;;
+        database | state | sticker.sql | log | mpdstate) return 0 ;;   # mpd's own files
+        *.pem | *.key | *.env | *.kdbx | *secret* | *token* | *password* | *credential*) return 0 ;;
+        id_rsa* | id_ed25519* | .netrc | hosts.yml) return 0 ;;
+    esac
+    [[ $rel == Pictures/* ]] && limit=$max_picture
+    size=$(stat -c %s "$path" 2>/dev/null) || return 0
+    ((size > limit)) && return 0
+    # Compiled programs belong to the package manager or cargo.
+    [[ $(head -c4 "$path" 2>/dev/null) == $'\x7fELF' ]] && return 0
+    # Launchers pip/pipx write into ~/.local/bin: they belong to the package.
+    if [[ $rel == .local/bin/* ]] && head -1 "$path" 2>/dev/null | grep -q python &&
+        head -12 "$path" | grep -q 'sys.exit(main())'; then
+        return 0
+    fi
+    return 1
+}
+
+# Folders that never become one app's package as a whole.
+shared_dir() {
+    case $1 in
+        . | .config | .local | .local/share | .local/state | .cache | .icons | Pictures) return 0 ;;
+    esac
+    return 1
+}
+
+# --- helpers ----------------------------------------------------------------
+
+package_files() {   # every file in the repo's packages, "package/relative/path"
+    [[ -d $packages ]] && find "$packages" -mindepth 2 -type f -printf '%P\n'
+}
+
+package_list() {
+    local d
+    for d in "$packages"/*/; do [[ -d $d ]] && basename "$d"; done
+}
+
+# is_ours REL: true when ~/REL is a link to a file in the repo.
+is_ours() {
+    local real_packages
+    real_packages=$(cd "$packages" 2>/dev/null && pwd -P) || return 1
+    [[ -L $HOME/$1 && $(readlink -f "$HOME/$1") == "$real_packages"/* ]]
+}
+
+# conflicts PKG...: real files in ~ where a package wants a link, one per line.
+conflicts() {
+    local pkg rel
+    for pkg in "$@"; do
+        [[ -d $packages/$pkg ]] || continue
+        while IFS= read -r rel; do
+            if [[ -e $HOME/$rel || -L $HOME/$rel ]] && ! is_ours "$rel"; then
+                printf '%s\n' "$rel"
+            fi
+        done < <(find "$packages/$pkg" -type f -printf '%P\n')
+    done | sort -u
+}
+
+# set_aside REL...: move files in the way into ~/.dots-conflicts/<time>/.
+set_aside() {
+    local stash rel
+    stash="$HOME/.dots-conflicts/$(date +%Y%m%d-%H%M%S)"
+    for rel in "$@"; do
+        mkdir -p "$stash/$(dirname "$rel")"
+        mv -- "$HOME/$rel" "$stash/$rel"
+    done
+    say "Your own copies of these files were in the way, so they were moved to $stash:"
+    printf '  ~/%s\n' "$@"
+}
+
+# link PKG...: (re)link packages into ~, setting aside real files in the way.
+link() {
+    local pkg in_way=()
+    (($#)) || return 0
+    mapfile -t in_way < <(conflicts "$@")
+    if ((${#in_way[@]})); then
+        if ((dry)); then
+            say "Would move these files out of the way first (to ~/.dots-conflicts/):"
+            printf '  ~/%s\n' "${in_way[@]}"
+        else
+            set_aside "${in_way[@]}"
+        fi
+    fi
+    for pkg in "$@"; do
+        [[ -d $packages/$pkg ]] || continue
+        if ((dry)); then
+            say "Would link $pkg"
+            continue
+        fi
+        stow --no-folding -d "$packages" -t "$HOME" --restow "$pkg" ||
+            fail "stow could not link $pkg; its files are safe in $packages/$pkg"
+    done
+}
+
+# Folders the repo looks after: every folder that holds a file from a
+# package, except the shared top folders where many apps keep their files.
+managed_dirs() {
+    local file rel
+    package_files | while IFS= read -r file; do
+        rel=$(dirname "${file#*/}")
+        shared_dir "$rel" && continue
+        printf '%s\t%s\n' "$rel" "${file%%/*}"
+    done | sort -u -t $'\t' -k1,1
+}
+
+# New files to adopt: "home/relative/path<TAB>package", one per line.
+new_files() {
+    local dir pkg path rel
+    while IFS=$'\t' read -r dir pkg; do
+        [[ -d $HOME/$dir ]] || continue
+        for path in "$HOME/$dir"/* "$HOME/$dir"/.[!.]*; do
+            [[ -f $path && ! -L $path ]] || continue
+            rel=${path#"$HOME"/}
+            skip "$rel" && continue
+            printf '%s\t%s\n' "$rel" "$pkg"
+        done
+    done < <(managed_dirs)
+}
+
+# Folders in ~ that hold, or ever held, a link into the repo.
+link_dirs() {
+    { package_files
+      git_ ls-tree -r --name-only HEAD -- home 2>/dev/null | sed 's|^home/||'
+      git_ log --diff-filter=D --name-only --format= -- home 2>/dev/null | sed 's|^home/||'
+    } | sed -E 's|^[^/]*/||; s|/[^/]*$||; t; s|.*|.|' | sort -u
+}
+
+# Links in ~ into the repo whose file is gone: "home/relative/path" per line.
+dead_links() {
+    local dir path real_packages
+    real_packages=$(cd "$packages" && pwd -P)
+    while IFS= read -r dir; do
+        [[ -d $HOME/$dir ]] || continue
+        for path in "$HOME/$dir"/* "$HOME/$dir"/.[!.]*; do
+            [[ -L $path && ! -e $path ]] || continue
+            [[ $(readlink -m "$path") == "$real_packages"/* ]] || continue
+            printf '%s\n' "${path#"$HOME"/}"
+        done
+    done < <(link_dirs)
+}
+
+remove_dead_links() {
+    local link
+    while IFS= read -r link; do
+        [[ -n $link ]] || continue
+        [[ -L $HOME/$link && ! -e $HOME/$link ]] && rm -f "$HOME/$link" &&
+            say "  removed the dead link ~/$link"
+    done < <(dead_links)
+}
+
+# Saved repo files whose link in ~ you deleted: "home/package/path" per line.
+# Only for packages that are set up here (at least one file is linked).
+deleted_here() {
+    local file pkg rel
+    local -A linked=()
+    while IFS= read -r file; do
+        pkg=${file%%/*}
+        [[ -L $HOME/${file#*/} ]] && linked[$pkg]=1
+    done < <(package_files)
+    git_ ls-files -- home | sed 's|^home/||' | while IFS= read -r file; do
+        [[ -f $packages/$file ]] || continue
+        pkg=${file%%/*}
+        rel=${file#*/}
+        [[ -n ${linked[$pkg]:-} ]] || continue
+        [[ -e $HOME/$rel || -L $HOME/$rel ]] && continue
+        printf 'home/%s\n' "$file"
+    done
+}
+
+# One line of `git status --porcelain` as "what  where".
+describe() {
+    local code=${1:0:2} path=${1:3}
+    local where=$path
+    [[ $path == home/*/* ]] && where="~/${path#home/*/}"
+    case $code in
+        " M" | "M " | MM) say "  changed   $where" ;;
+        " D" | "D ") say "  deleted   $where" ;;
+        "??" | "A ") say "  new       $where" ;;
+        *) say "  $code        $where" ;;
+    esac
+}
+
+show_changes() {
+    local line any=1
+    while IFS= read -r line; do
+        describe "$line"
+        any=0
+    done < <(git_ status --porcelain --untracked-files=all)
+    return $any
+}
+
+unpushed() {   # number of saved commits not uploaded yet
+    git_ rev-list --count '@{u}..HEAD' 2>/dev/null || git_ rev-list --count HEAD 2>/dev/null || echo 0
+}
+
+# upload: push, pulling first if the other side has new commits.
+upload() {
+    git_ remote get-url origin >/dev/null 2>&1 || { say "Saved here (this repo has no GitHub copy to upload to)."; return 0; }
+    if git_ push -q -u origin HEAD 2>/dev/null; then
+        say "Saved and uploaded."
+        return 0
+    fi
+    # Usually: someone else (David) uploaded changes first. Fetch them, then retry.
+    local branch
+    branch=$(git_ branch --show-current)
+    if git_ fetch -q origin 2>/dev/null && [[ $(git_ rev-list --count "HEAD..origin/$branch" 2>/dev/null || echo 0) -gt 0 ]]; then
+        say "GitHub has changes you don't have yet; fetching them first."
+        pull_quiet && git_ push -q -u origin HEAD 2>/dev/null && { say "Saved and uploaded."; return 0; }
+        return 1
+    fi
+    say "Saved here, but uploading failed (no network?). Run \`dots save\` again later."
+    return 1
+}
+
+# --- commands ---------------------------------------------------------------
+
+cmd_status() {
+    local adopt gone dead ahead
+    adopt=$(new_files)
+    gone=$(deleted_here)
+    dead=$(dead_links)
+    say "Changed since the last save:"
+    show_changes || say "  nothing"
+    ahead=$(unpushed)
+    ((ahead > 0)) && say "" && say "$ahead saved change(s) not uploaded yet: \`dots save\` uploads them."
+    if [[ -n $adopt ]]; then
+        say ""
+        say "New files \`dots save\` will add to the repo:"
+        cut -f1 <<<"$adopt" | sed 's/^/  ~\//'
+    fi
+    if [[ -n $gone ]]; then
+        say ""
+        say "Deleted in ~ (\`dots save\` asks whether to delete them from the repo too):"
+        sed 's|^home/[^/]*/|  ~/|' <<<"$gone"
+    fi
+    if [[ -n $dead ]]; then
+        say ""
+        say "Links to files that are gone, which \`dots save\` will remove:"
+        sed 's/^/  ~\//' <<<"$dead"
+    fi
+    return 0
+}
+
+cmd_save() {
+    local message=${1:-} adopt gone dead rel pkg relink=""
+    need_repo
+    adopt=$(new_files)
+    gone=$(deleted_here)
+    dead=$(dead_links)
+    if [[ -z $adopt && -z $gone && -z $dead && -z $(git_ status --porcelain) ]]; then
+        if (($(unpushed) > 0)); then upload; return; fi
+        say "Nothing to save."
+        return 0
+    fi
+    cmd_status
+    say ""
+    ask "Save all of this and upload it to GitHub?" || { say "Nothing was saved."; return 1; }
+
+    # Adopt: move each new file into its package; it is linked back below.
+    if [[ -n $adopt ]]; then
+        while IFS=$'\t' read -r rel pkg; do
+            mkdir -p "$packages/$pkg/$(dirname "$rel")"
+            mv "$HOME/$rel" "$packages/$pkg/$rel"
+        done <<<"$adopt"
+    fi
+    # Deleted in ~: delete from the repo too, or link back. Default no,
+    # because a link can also be missing for another reason.
+    if [[ -n $gone ]]; then
+        if ask "Delete the files you deleted in ~ from the repo too? (no links them back)"; then
+            while IFS= read -r rel; do rm -f "$repo/$rel"; done <<<"$gone"
+        else
+            relink=$(sed -n 's|^home/\([^/]*\)/.*|\1|p' <<<"$gone")
+        fi
+    fi
+    # Re-link every package with new, moved or deleted files.
+    local pkgs=()
+    mapfile -t pkgs < <({ cut -f2 <<<"$adopt"; printf '%s\n' "$relink"; git_ status --porcelain --untracked-files=all |
+        sed -n 's|^...home/\([^/]*\)/.*|\1|p'; } | grep -v '^$' | sort -u)
+    link "${pkgs[@]}"
+    remove_dead_links
+
+    [[ -n $message ]] || message="Save $(date '+%Y-%m-%d %H:%M')"
+    git_ add -A || fail "git could not add the files"
+    if ! git_ diff --cached --quiet; then
+        git_ commit -q -m "$message" || fail "git could not commit"
+    fi
+    upload
+}
+
+# pull_quiet: rebase local commits on GitHub's; on a clash, undo the attempt.
+pull_quiet() {
+    local strategy=${1:-} clash
+    if git_ pull -q --rebase ${strategy:+-X "$strategy"} origin "$(git_ branch --show-current)" >/dev/null 2>&1; then
+        return 0
+    fi
+    clash=$(git_ diff --name-only --diff-filter=U 2>/dev/null)
+    git_ rebase --abort 2>/dev/null
+    if [[ -n $clash ]]; then
+        say "You and the other side changed the same lines in:"
+        sed 's|^home/[^/]*/|  ~/|' <<<"$clash"
+        say "Nothing was changed. Pick whose version wins for those lines:"
+        say "  dots pull --mine     keep your lines"
+        say "  dots pull --theirs   take the lines from GitHub (David's edit)"
+    else
+        say "Could not download from GitHub (no network?). Nothing was changed."
+    fi
+    return 1
+}
+
+cmd_pull() {
+    local strategy="" before after changed pkgs=()
+    case ${1:-} in
+        --mine) strategy=theirs ;;    # during a rebase, "theirs" is your own commit
+        --theirs) strategy=ours ;;    # and "ours" is what came from GitHub
+        "") ;;
+        *) fail "unknown option '$1' (try: dots pull, dots pull --mine, dots pull --theirs)" ;;
+    esac
+    need_repo
+    git_ remote get-url origin >/dev/null 2>&1 || fail "this repo has no GitHub copy to pull from"
+    # Unsaved edits are saved first (here only, not uploaded), so they are
+    # never lost and git can line them up with the incoming changes.
+    if [[ -n $(git_ status --porcelain) ]]; then
+        say "Saving your unsaved changes here first (not uploaded yet)."
+        git_ add -A && git_ commit -q -m "Save before pull $(date '+%Y-%m-%d %H:%M')"
+    fi
+    before=$(git_ rev-parse HEAD)
+    pull_quiet "$strategy" || return 1
+    after=$(git_ rev-parse HEAD)
+    if [[ $before == "$after" ]]; then
+        say "Already up to date."
+        return 0
+    fi
+    changed=$(git_ diff --name-only "$before" "$after" -- home)
+    if [[ -n $changed ]]; then
+        say "Downloaded:"
+        git_ diff --name-status "$before" "$after" -- home | while IFS=$'\t' read -r code path _; do
+            case $code in A) code="new    " ;; D) code="deleted" ;; *) code="changed" ;; esac
+            say "  $code ~/${path#home/*/}"
+        done
+    fi
+    mapfile -t pkgs < <(sed -n 's|^home/\([^/]*\)/.*|\1|p' <<<"$changed" | sort -u)
+    link "${pkgs[@]}"
+    # Links to files deleted on the other side.
+    local gone_path rel
+    while IFS= read -r gone_path; do
+        [[ -n $gone_path ]] || continue
+        rel=${gone_path#home/*/}
+        [[ -L $HOME/$rel && ! -e $HOME/$rel ]] && rm -f "$HOME/$rel"
+    done < <(git_ diff --name-only --diff-filter=D "$before" "$after" -- home)
+    remove_dead_links
+    # A change to the theme switcher shows straight away.
+    if grep -q '^home/theme-switcher/' <<<"$changed" && command -v theme >/dev/null; then
+        local current
+        current=$(theme --current 2>/dev/null)
+        [[ -n $current ]] && theme "$current" >/dev/null 2>&1 && say "Re-applied the $current theme."
+    fi
+    say "Done. Reload your desktop to see config changes (open apps may need a restart)."
+}
+
+cmd_sync() {
+    cmd_pull || return 1
+    say ""
+    cmd_save "$@"
+}
+
+# Changed or deleted files that undo can put back, one repo path per line.
+undoable() {
+    git_ status --porcelain | while IFS= read -r line; do
+        case ${line:0:2} in
+            "??") ;;
+            *) say "${line:3}" ;;
+        esac
+    done
+}
+
+pick() {   # pick PATH...: prints the chosen ones
+    local paths=("$@") choice n where
+    if command -v fzf >/dev/null && [[ -t 0 ]]; then
+        printf '%s\n' "${paths[@]}" | fzf --multi \
+            --header 'Tab: pick files to undo   Enter: done   Esc: cancel' \
+            --preview "git -C '$repo' diff --color=always HEAD -- {}"
+        return 0
+    fi
+    for n in "${!paths[@]}"; do
+        where=${paths[n]}
+        [[ $where == home/*/* ]] && where="~/${where#home/*/}"
+        printf '%3d  %s\n' $((n + 1)) "$where" >&2
+    done
+    printf 'Numbers to undo (for example: 1 3), Enter for none: ' >&2
+    read -r choice || return 0
+    for n in $choice; do
+        [[ $n =~ ^[0-9]+$ ]] && ((n >= 1 && n <= ${#paths[@]})) && say "${paths[n - 1]}"
+    done
+}
+
+cmd_undo() {
+    local all=${1:-} files files_list=() chosen=() pkgs=()
+    need_repo
+    files=$(undoable)
+    if [[ -z $files ]]; then
+        say "Nothing to undo: every file is as it was at the last save."
+        return 0
+    fi
+    if [[ $all == --all ]]; then
+        say "This puts back every changed file:"
+        sed 's/^/  /' <<<"$files"
+        ask "Undo all of these changes?" || { say "Nothing was undone."; return 1; }
+        mapfile -t chosen <<<"$files"
+    else
+        mapfile -t files_list <<<"$files"
+        mapfile -t chosen < <(pick "${files_list[@]}")
+    fi
+    if [[ ${#chosen[@]} -eq 0 || -z ${chosen[0]} ]]; then
+        say "Nothing was undone."
+        return 0
+    fi
+    git_ restore --source=HEAD --staged --worktree -- "${chosen[@]}" || fail "git could not restore"
+    mapfile -t pkgs < <(printf '%s\n' "${chosen[@]}" | sed -n 's|^home/\([^/]*\)/.*|\1|p' | sort -u)
+    link "${pkgs[@]}"
+    say "Put back as at the last save:"
+    printf '  %s\n' "${chosen[@]}"
+}
+
+# package_for REL: the package name a new path goes into by default.
+package_for() {
+    local rel=$1 name
+    case $rel in
+        .local/bin/* | .local/bin) echo bin; return ;;
+        Pictures/Wallpapers*) echo wallpapers; return ;;
+        .config/gtk-[34].0*) echo gtk; return ;;
+        .config/xdg-desktop-portal*) echo portal; return ;;
+        .bash* ) echo bash; return ;;
+        .zsh* | .zprofile | .zlogin) echo zsh; return ;;
+        .profile | .inputrc) echo shell; return ;;
+        .config/*) name=${rel#.config/}; name=${name%%/*}; name=${name%.*} ;;
+        */*) name=${rel%%/*} ;;
+        *) name=$rel ;;
+    esac
+    name=${name#.}
+    echo "${name,,}"
+}
+
+# dots add [--as NAME] PATH...: move files into the repo and link them back.
+cmd_add() {
+    local as="" paths=() p abs rel pkg path n_skip n_links
+    while (($#)); do
+        case $1 in
+            --as) as=${2:-}; shift 2 || fail "--as needs a name" ;;
+            -*) fail "unknown option '$1'" ;;
+            *) paths+=("$1"); shift ;;
+        esac
+    done
+    ((${#paths[@]})) || fail "usage: dots add [--as NAME] PATH... (for example: dots add ~/.config/foot)"
+    ((dry)) || need_repo
+    local moves=() touched=()
+    local -A seen=()
+    for p in "${paths[@]}"; do
+        abs=$(realpath -s -m -- "$p")
+        [[ $abs == "$HOME"/* ]] || { warn "skipped $p: not inside your home folder"; continue; }
+        rel=${abs#"$HOME"/}
+        [[ -e $abs || -L $abs ]] || { warn "skipped $p: it does not exist"; continue; }
+        [[ $(readlink -m "$abs") == "$(readlink -m "$repo")"* ]] && { warn "skipped $p: it is in the repo already"; continue; }
+        # A folder that is itself a link (for example ~/.config/nvim -> ~/code/nvim)
+        # belongs somewhere else: leave it alone.
+        if [[ $rel == */* && $(cd "$(dirname "$abs")" 2>/dev/null && pwd -P) != "$home_real/${rel%/*}" ]] ||
+           [[ -L $abs && -d $abs ]]; then
+            warn "skipped ~/$rel: it is (or is inside) a linked folder"
+            continue
+        fi
+        pkg=${as:-$(package_for "$rel")}
+        [[ $pkg =~ ^[A-Za-z0-9._-]+$ ]] || fail "'$pkg' is not a good package name (letters, digits, . _ -)"
+        n_skip=0 n_links=0
+        while IFS= read -r -d '' path; do
+            rel=${path#"$HOME"/}
+            if [[ -L $path ]]; then is_ours "$rel" || ((n_links++)); continue; fi
+            if skip "$rel"; then ((n_skip++)); continue; fi
+            [[ -n ${seen[$rel]:-} ]] && continue
+            if compgen -G "$packages/*/$rel" >/dev/null; then
+                warn "skipped ~/$rel: the repo already has a file there"
+                continue
+            fi
+            seen[$rel]=1
+            moves+=("$rel"$'\t'"$pkg")
+        done < <(if [[ -d $abs && ! -L $abs ]]; then
+                     find "$abs" \( -name .git -o -name node_modules -o -name __pycache__ -o -iname '*cache*' \
+                                    -o -name logs -o -name '.dots-conflicts' \) -prune \
+                          -o \( -type f -o -type l \) -print0
+                 else
+                     printf '%s\0' "$abs"
+                 fi)
+        ((n_skip)) && say "  ($n_skip file(s) in ~/${abs#"$HOME"/} left out: caches, secrets, theme colours or too big)"
+        ((n_links)) && say "  ($n_links link(s) in ~/${abs#"$HOME"/} left as they are)"
+    done
+    if ((${#moves[@]} == 0)); then
+        say "Nothing new to add."
+        return 0
+    fi
+    local line
+    for line in "${moves[@]}"; do
+        rel=${line%%$'\t'*}
+        pkg=${line##*$'\t'}
+        if ((dry)); then
+            say "  move ~/$rel -> home/$pkg/$rel"
+        else
+            mkdir -p "$packages/$pkg/$(dirname "$rel")"
+            mv -- "$HOME/$rel" "$packages/$pkg/$rel" || fail "could not move ~/$rel"
+        fi
+        touched+=("$pkg")
+    done
+    mapfile -t touched < <(printf '%s\n' "${touched[@]}" | sort -u)
+    ((dry)) && return 0
+    # Link back. If stow fails, put every file of that package back where it was.
+    for pkg in "${touched[@]}"; do
+        if ! stow --no-folding -d "$packages" -t "$HOME" --restow "$pkg"; then
+            warn "stow could not link $pkg; putting its files back where they were"
+            for line in "${moves[@]}"; do
+                [[ ${line##*$'\t'} == "$pkg" ]] || continue
+                rel=${line%%$'\t'*}
+                mv -- "$packages/$pkg/$rel" "$HOME/$rel"
+            done
+        fi
+    done
+    say "Added ${#moves[@]} file(s) to: ${touched[*]}. Run \`dots save\` to upload them."
+}
+
+cmd_link() {
+    local pkgs=()
+    mapfile -t pkgs < <(package_list)
+    ((${#pkgs[@]})) || fail "no packages in $packages"
+    link "${pkgs[@]}"
+    ((dry)) || say "Linked: ${pkgs[*]}"
+}
+
+# --- main -------------------------------------------------------------------
+
+args=()
+for a in "$@"; do
+    if [[ $a == --dry-run || $a == -n ]]; then dry=1; else args+=("$a"); fi
+done
+set -- "${args[@]}"
+
+case ${1:-status} in
+    status) need_repo; cmd_status ;;
+    save) shift; cmd_save "$*" ;;
+    pull) shift; cmd_pull "$@" ;;
+    sync) shift; cmd_sync "$*" ;;
+    undo) shift; cmd_undo "${1:-}" ;;
+    add) shift; cmd_add "$@" ;;
+    link) cmd_link ;;
+    __package_for) p=$(realpath -s -m -- "$2"); package_for "${p#"$HOME"/}" ;;   # for setup-dotfiles.sh
+    -h | --help | help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) fail "unknown command '$1' (try: dots status, save, pull, sync, undo, add, link)" ;;
+esac

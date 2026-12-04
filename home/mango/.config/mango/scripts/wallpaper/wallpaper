@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/wallpaper/current"
+STATE_DIR=${STATE_FILE%/*}
+WALLPAPER_DIR="${WALLPAPER_SOURCE_DIR:-${XDG_PICTURES_DIR:-$HOME/Pictures}/Wallpapers}"
+
+mkdir -p "$STATE_DIR"
+
+start_wallpaper() {
+    local image=$1 log new_pid pid
+
+    command -v swaybg >/dev/null 2>&1 || {
+        echo 'wallpaper: swaybg is not installed' >&2
+        return 1
+    }
+    [[ -f $image ]] || {
+        echo "wallpaper: image not found: $image" >&2
+        return 1
+    }
+
+    log=$(mktemp)
+    swaybg -i "$image" -m fill >"$log" 2>&1 &
+    new_pid=$!
+    sleep 0.3
+
+    if ! kill -0 "$new_pid" 2>/dev/null; then
+        cat "$log" >&2
+        rm -f -- "$log"
+        echo 'wallpaper: swaybg could not load this image; keeping the previous wallpaper.' >&2
+        return 1
+    fi
+
+    if command -v pgrep >/dev/null 2>&1; then
+        while IFS= read -r pid; do
+            [[ $pid == "$new_pid" ]] || kill "$pid" 2>/dev/null || true
+        done < <(pgrep -x swaybg || true)
+    fi
+
+    rm -f -- "$log"
+    printf '%s\n' "$image" >"$STATE_FILE"
+}
+
+select_wallpaper() {
+    local choice image label theme
+    local -a images=()
+
+    command -v rofi >/dev/null 2>&1 || {
+        echo 'wallpaper: rofi is not installed' >&2
+        return 127
+    }
+    [[ -d $WALLPAPER_DIR ]] || {
+        echo "wallpaper: directory not found: $WALLPAPER_DIR" >&2
+        return 1
+    }
+
+    mapfile -d '' -t images < <(
+        find "$WALLPAPER_DIR" -type f \
+            \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \
+               -o -iname '*.webp' -o -iname '*.bmp' -o -iname '*.tif' \
+               -o -iname '*.tiff' \) -print0 2>/dev/null | sort -z
+    )
+
+    ((${#images[@]})) || {
+        echo "wallpaper: no supported images found in $WALLPAPER_DIR" >&2
+        return 0
+    }
+
+    theme='window { width: 720px; }
+listview { columns: 3; lines: 2; flow: horizontal; spacing: 8px; }
+element { orientation: vertical; padding: 6px; spacing: 5px; }
+element-icon { size: 180px; horizontal-align: 0.5; }
+element-text { horizontal-align: 0.5; }'
+
+    if ! choice=$(
+        for image in "${images[@]}"; do
+            label=${image##*/}
+            label=${label//$'\n'/ }
+            label=${label//$'\r'/ }
+            printf '%s\0icon\x1fthumbnail://%s\n' "$label" "$image"
+        done | rofi -dmenu -i -show-icons -format i -p 'Wallpaper' -theme-str "$theme"
+    ); then
+        return 0
+    fi
+
+    [[ $choice =~ ^[0-9]+$ ]] || return 0
+    ((choice < ${#images[@]})) || return 0
+    start_wallpaper "${images[$choice]}"
+}
+
+case "${1:-}" in
+    restore)
+        if [[ -r $STATE_FILE ]]; then
+            image=$(<"$STATE_FILE")
+            if [[ -f $image ]]; then
+                start_wallpaper "$image"
+            else
+                echo 'wallpaper: saved image missing; choose another with Super+W' >&2
+            fi
+        else
+            echo 'wallpaper: no saved wallpaper; choose one with Super+W' >&2
+        fi
+        ;;
+    set)
+        [[ $# -eq 2 ]] || {
+            echo 'usage: wallpaper set IMAGE' >&2
+            exit 2
+        }
+        start_wallpaper "$2"
+        ;;
+    select)
+        select_wallpaper
+        ;;
+    *)
+        echo 'usage: wallpaper {restore|select|set IMAGE}' >&2
+        exit 2
+        ;;
+esac

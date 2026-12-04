@@ -1,0 +1,138 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 38,
+  "spacing": 6,
+  "modules-left": [
+    "mango/workspaces",
+    "custom/divider-left-before-clock",
+    "clock",
+    "custom/divider-left-before-tray",
+    "tray"
+  ],
+  "modules-center": [
+    "custom/media"
+  ],
+  "modules-right": [
+    "custom/network-menu",
+    "custom/divider-right-before-audio",
+    "pulseaudio",
+    "custom/divider-right-before-brightness",
+    "custom/brightness",
+    "custom/divider-right-before-power",
+    "custom/power"
+  ],
+  "mango/workspaces": {
+    "format": "{name}",
+    "on-click": "activate",
+    "tag-filter": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "mango/window": {
+    "format": "{title}",
+    "max-length": 32
+  },
+  "tray": {
+    "icon-size": 16,
+    "spacing": 6
+  },
+  "custom/network-menu": {
+    "exec": "'/home/punhing/.config/mango/scripts/utilities/network' status",
+    "interval": 10,
+    "max-length": 20,
+    "on-click": "'/home/punhing/.config/mango/scripts/utilities/network' menu",
+    "return-type": "json"
+  },
+  "pulseaudio": {
+    "format": "{icon} {volume}%",
+    "format-muted": "󰖁 {volume}%",
+    "format-icons": {
+      "default": [
+        "󰕿",
+        "󰖀",
+        "󰕾"
+      ]
+    },
+    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "on-click-right": "pavucontrol",
+    "scroll-step": 5
+  },
+  "custom/brightness": {
+    "exec": "'/home/punhing/.config/mango/scripts/brightness/brightness' status",
+    "interval": 10,
+    "on-scroll-up": "'/home/punhing/.config/mango/scripts/brightness/brightness' up",
+    "on-scroll-down": "'/home/punhing/.config/mango/scripts/brightness/brightness' down",
+    "return-type": "json"
+  },
+  "battery": {
+    "format": "{icon} {capacity}%",
+    "format-charging": "󱐋 {capacity}%",
+    "format-icons": [
+      "󰂎",
+      "󰁺",
+      "󰁻",
+      "󰁼",
+      "󰁽",
+      "󰁾",
+      "󰁿",
+      "󰂀",
+      "󰂁",
+      "󰂂",
+      "󰁹"
+    ],
+    "states": {
+      "warning": 25,
+      "critical": 10
+    },
+    "interval": 60
+  },
+  "clock": {
+    "format": "󰃭 {:%a %d %b %H:%M}",
+    "tooltip-format": "{:%A, %d %B %Y}",
+    "interval": 30
+  },
+  "custom/power": {
+    "format": "󰐥",
+    "tooltip": false,
+    "on-click": "'/home/punhing/.config/mango/scripts/power/power-menu'"
+  },
+  "custom/divider-left-before-clock": {
+    "format": " ",
+    "tooltip": false
+  },
+  "custom/divider-left-before-tray": {
+    "format": " ",
+    "tooltip": false
+  },
+  "custom/divider-right-before-audio": {
+    "format": " ",
+    "tooltip": false
+  },
+  "custom/divider-right-before-brightness": {
+    "format": " ",
+    "tooltip": false
+  },
+  "custom/divider-right-before-power": {
+    "format": " ",
+    "tooltip": false
+  },
+  "custom/media": {
+    "exec": "/usr/bin/python3 /home/punhing/.config/mango/scripts/media/mediaplayer.py --waybar",
+    "return-type": "json",
+    "format": "{text}",
+    "escape": true,
+    "tooltip": false,
+    "max-length": 48,
+    "justify": "center",
+    "exec-on-event": false,
+    "restart-interval": 5,
+    "on-click": "/usr/bin/python3 /home/punhing/.config/mango/scripts/media/mediaplayer.py previous",
+    "on-click-middle": "/usr/bin/python3 /home/punhing/.config/mango/scripts/media/mediaplayer.py play-pause",
+    "on-click-right": "/usr/bin/python3 /home/punhing/.config/mango/scripts/media/mediaplayer.py next"
+  }
+}

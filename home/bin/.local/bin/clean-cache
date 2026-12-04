@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# clean-cache: free disk space taken by downloaded and built packages.
+#
+#   clean-cache             show what can go, ask, then clean
+#   clean-cache --dry-run   only show what would go
+#   clean-cache --yes       don't ask
+#   clean-cache --keep N    keep N versions of each installed package (default 1)
+#
+# What it cleans (helpers that aren't installed are skipped):
+#   pacman  /var/cache/pacman/pkg: every package file except the newest N
+#           versions of what is installed, so you can still downgrade one
+#           step; packages you removed go completely. Uses paccache
+#           (pacman-contrib) and asks for your password (sudo).
+#   yay     ~/.cache/yay: AUR downloads and builds, fetched again when needed.
+#   paru    ~/.cache/paru: the same for paru.
+#
+# Nothing installed is touched; only copies kept for reinstalling are deleted.
+
+set -uo pipefail
+
+dry=0 yes=0 keep=1
+while (($#)); do
+    case $1 in
+        -n | --dry-run) dry=1 ;;
+        -y | --yes) yes=1 ;;
+        --keep) keep=${2:-}; shift; [[ $keep =~ ^[0-9]+$ ]] || { echo "clean-cache: --keep needs a number" >&2; exit 1; } ;;
+        -h | --help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "clean-cache: unknown option '$1' (see --help)" >&2; exit 1 ;;
+    esac
+    shift
+done
+
+pkg_cache=/var/cache/pacman/pkg
+yay_cache=${XDG_CACHE_HOME:-$HOME/.cache}/yay
+paru_cache=${XDG_CACHE_HOME:-$HOME/.cache}/paru
+
+bytes() { du -sb "$1" 2>/dev/null | cut -f1 || echo 0; }
+human() { numfmt --to=iec --suffix=B "${1:-0}"; }
+
+# What would go from the pacman cache, in bytes (paccache's dry run).
+pacman_would_free() {
+    local list total=0 f
+    list=$( { paccache -d -k "$keep" -v 2>/dev/null; paccache -d -u -k 0 -v 2>/dev/null; } |
+            grep -E '\.pkg\.tar' | sort -u)
+    while IFS= read -r f; do
+        [[ -n $f ]] || continue
+        [[ $f == /* ]] || f="$pkg_cache/$f"
+        total=$((total + $(stat -c %s "$f" 2>/dev/null || echo 0)))
+    done <<<"$list"
+    echo "$total"
+}
+
+jobs_=()   # what to clean: pacman, yay, paru
+echo "Package caches:"
+if command -v pacman >/dev/null && [[ -d $pkg_cache ]]; then
+    if command -v paccache >/dev/null; then
+        n=$(pacman_would_free)
+        printf '  pacman  %8s in all, %s can go (keeping %s version(s) of each installed package)\n' \
+            "$(human "$(bytes "$pkg_cache")")" "$(human "$n")" "$keep"
+        ((n > 0)) && jobs_+=(pacman)
+    else
+        printf '  pacman  %8s: install pacman-contrib to clean it safely\n' "$(human "$(bytes "$pkg_cache")")"
+        echo "          (sudo pacman -S pacman-contrib)"
+    fi
+fi
+for helper in yay paru; do
+    cache=$([[ $helper == yay ]] && echo "$yay_cache" || echo "$paru_cache")
+    command -v "$helper" >/dev/null || [[ -d $cache ]] || continue
+    n=$(bytes "$cache")
+    printf '  %-6s  %8s in %s\n' "$helper" "$(human "$n")" "${cache/#$HOME/\~}"
+    ((n > 4096)) && jobs_+=("$helper")
+done
+
+if ((${#jobs_[@]} == 0)); then
+    echo "Nothing to clean."
+    exit 0
+fi
+((dry)) && { echo "Dry run: nothing was deleted."; exit 0; }
+if ((!yes)); then
+    printf 'Clean %s? [y/N] ' "${jobs_[*]}"
+    read -r answer || exit 1
+    [[ ${answer,,} == y || ${answer,,} == yes ]] || { echo "Nothing was deleted."; exit 0; }
+fi
+
+free_before=$(df -B1 --output=avail / | tail -1)
+for job in "${jobs_[@]}"; do
+    case $job in
+        pacman)
+            # Old versions of every package, then all of the ones not installed.
+            { sudo paccache -r -q -k "$keep" && sudo paccache -r -q -u -k 0; } ||
+                echo "clean-cache: cleaning the pacman cache failed" >&2 ;;
+        yay) rm -rf -- "${yay_cache:?}"/* "${yay_cache:?}"/.[!.]* 2>/dev/null ;;
+        paru) rm -rf -- "${paru_cache:?}"/* "${paru_cache:?}"/.[!.]* 2>/dev/null ;;
+    esac
+done
+free_after=$(df -B1 --output=avail / | tail -1)
+echo "Done: $(human $((free_after - free_before > 0 ? free_after - free_before : 0))) freed."

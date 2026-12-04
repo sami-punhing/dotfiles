@@ -1,0 +1,17 @@
+chatgpt-bin
+debtap
+helium-browser-bin
+localsend-bin
+luciole-git
+metrolist-desktop-nightly-bin
+ox-bin
+papirus-folders
+papirus-icon-theme-git
+paru
+paru-debug
+shelly-bin
+shelly-flatpak-backend-bin
+webcord-equicord-git
+wlogout
+yay
+yay-debug

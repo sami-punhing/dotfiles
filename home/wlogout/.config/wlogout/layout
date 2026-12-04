@@ -1,0 +1,30 @@
+{
+    "label" : "lock",
+    "action" : "'/home/punhing/.config/mango/scripts/power/lock'",
+    "text" : "Lock",
+    "keybind" : "l"
+},
+{
+    "label" : "logout",
+    "action" : "mmsg dispatch quit",
+    "text" : "Logout",
+    "keybind" : "e"
+},
+{
+    "label" : "suspend",
+    "action" : "systemctl suspend",
+    "text" : "Suspend",
+    "keybind" : "s"
+},
+{
+    "label" : "reboot",
+    "action" : "systemctl reboot",
+    "text" : "Reboot",
+    "keybind" : "r"
+},
+{
+    "label" : "shutdown",
+    "action" : "systemctl poweroff",
+    "text" : "Shutdown",
+    "keybind" : "p"
+}
