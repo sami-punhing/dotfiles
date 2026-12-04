@@ -447,11 +447,12 @@ cmd_pull() {
         [[ -L $HOME/$rel && ! -e $HOME/$rel ]] && rm -f "$HOME/$rel"
     done < <(git_ diff --name-only --diff-filter=D "$before" "$after" -- home)
     remove_dead_links
-    # A change to the theme switcher shows straight away.
-    if grep -q '^home/theme-switcher/' <<<"$changed" && command -v theme >/dev/null; then
-        local current
-        current=$(theme --current 2>/dev/null)
-        [[ -n $current ]] && theme "$current" >/dev/null 2>&1 && say "Re-applied the $current theme."
+    # A change to the theme switcher shows straight away, and colour files
+    # that are missing (a fresh pull) are written before anything reads them.
+    if grep -q '^home/theme-switcher/' <<<"$changed"; then
+        apply_theme
+    else
+        apply_theme --if-missing
     fi
     say "Done. Reload your desktop to see config changes (open apps may need a restart)."
 }
@@ -616,12 +617,37 @@ cmd_add() {
     say "Added ${#moves[@]} file(s) to: ${touched[*]}. Run \`dots save\` to upload them."
 }
 
+# apply_theme [--if-missing]: write the colour files for the active theme
+# (Monochrome if none was ever picked). Mango refuses to start without
+# ~/.config/mango/colors.conf, so with --if-missing it runs only when one of
+# the files the templates make is missing.
+apply_theme() {
+    local theme_cmd="$packages/bin/.local/bin/theme" current rel missing=0
+    local templates="$packages/theme-switcher/.config/theme-switcher/templates"
+    [[ -x $theme_cmd && -d $templates ]] || return 0
+    ((dry)) && return 0
+    if [[ ${1:-} == --if-missing ]]; then
+        while IFS= read -r rel; do
+            [[ -e $HOME/$rel ]] || { missing=1; break; }
+        done < <(find "$templates" -type f -printf '%P\n')
+        ((missing)) || return 0
+    fi
+    current=$("$theme_cmd" --current 2>/dev/null)
+    current=${current:-monochrome}
+    if THEME_DIR="$packages/theme-switcher/.config/theme-switcher" "$theme_cmd" "$current" >/dev/null; then
+        say "Applied the $current theme."
+    else
+        warn "could not apply the $current theme; run: theme monochrome"
+    fi
+}
+
 cmd_link() {
     local pkgs=()
     mapfile -t pkgs < <(package_list)
     ((${#pkgs[@]})) || fail "no packages in $packages"
     link "${pkgs[@]}"
     ((dry)) || say "Linked: ${pkgs[*]}"
+    apply_theme --if-missing
 }
 
 # --- main -------------------------------------------------------------------
