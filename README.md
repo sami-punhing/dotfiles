@@ -1,6 +1,5 @@
 # Dotfiles
 
-My desktop configs (MangoWC), kept like David's: every app has a folder in
 `home/`, laid out like the home folder, and GNU Stow links each file into ~.
 `home/kitty/.config/kitty/kitty.conf` becomes `~/.config/kitty/kitty.conf`,
 a link back into this repo, so editing either edits both.
