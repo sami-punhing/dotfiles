@@ -41,6 +41,14 @@ start_wallpaper() {
     printf '%s\n' "$image" >"$STATE_FILE"
 }
 
+# list_images DIR: every picture under DIR, NUL-separated, sorted.
+list_images() {
+    find -L "$1" -type f \
+        \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \
+           -o -iname '*.webp' -o -iname '*.bmp' -o -iname '*.tif' \
+           -o -iname '*.tiff' \) -print0 2>/dev/null | sort -z
+}
+
 select_wallpaper() {
     local choice image label theme
     local -a images=()
@@ -54,12 +62,14 @@ select_wallpaper() {
         return 1
     }
 
-    mapfile -d '' -t images < <(
-        find "$WALLPAPER_DIR" -type f \
-            \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \
-               -o -iname '*.webp' -o -iname '*.bmp' -o -iname '*.tif' \
-               -o -iname '*.tiff' \) -print0 2>/dev/null | sort -z
-    )
+    # The active theme's folder (~/Pictures/Wallpapers/<theme>) when it has
+    # pictures, otherwise every folder. -L: the pictures are stow links.
+    local current_theme
+    current_theme=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/current-theme" 2>/dev/null || true)
+    if [[ -n $current_theme && -d $WALLPAPER_DIR/$current_theme ]]; then
+        mapfile -d '' -t images < <(list_images "$WALLPAPER_DIR/$current_theme")
+    fi
+    ((${#images[@]})) || mapfile -d '' -t images < <(list_images "$WALLPAPER_DIR")
 
     ((${#images[@]})) || {
         echo "wallpaper: no supported images found in $WALLPAPER_DIR" >&2
