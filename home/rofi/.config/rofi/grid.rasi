@@ -4,7 +4,7 @@ configuration {
     drun-display-format: "{name}";
 }
 
-@import "colors.rasi"
+@import "~/.config/rofi/colors.rasi"
 @import "fonts.rasi"
 
 window {
