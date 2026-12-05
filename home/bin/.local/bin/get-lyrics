@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""get-lyrics: download synced lyrics (.lrc) for your music, for rmpc.
+
+  get-lyrics            every song in the MPD library that has no .lrc yet
+  get-lyrics --now      only the song playing now
+  get-lyrics --force    fetch again even where a .lrc exists
+
+rmpc shows lyrics from a file next to the song with the same name:
+Song.mp3 -> Song.lrc, in rmpc's lyrics_dir (here the music folder). rmpc
+never downloads them itself, so this does, from LRCLIB (lrclib.net, free,
+no account). The song list and tags come from MPD, so tag your files
+(artist and title at least) for good matches. Songs without synced lyrics
+on LRCLIB are skipped. rmpc picks new files up while it runs.
+"""
+import json
+import os
+import re
+import socket
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+API = os.environ.get("LRCLIB_API", "https://lrclib.net/api")
+AGENT = "get-lyrics/1.0 (dotfiles script for rmpc)"
+PAUSE = 1.4  # LRCLIB allows about 45 requests a minute
+
+
+def say(*a):
+    print(*a, flush=True)
+
+
+def lyrics_dir():
+    """rmpc's lyrics_dir, else MPD's music_directory."""
+    home = os.path.expanduser("~")
+    try:
+        with open(f"{home}/.config/rmpc/config.ron") as f:
+            m = re.search(r'^\s*lyrics_dir:\s*Some\("([^"]+)"\)', f.read(), re.M)
+            if m:
+                return os.path.expanduser(m.group(1))
+    except OSError:
+        pass
+    try:
+        with open(f"{home}/.config/mpd/mpd.conf") as f:
+            m = re.search(r'^\s*music_directory\s+"([^"]+)"', f.read(), re.M)
+            if m:
+                return os.path.expanduser(m.group(1))
+    except OSError:
+        pass
+    sys.exit("get-lyrics: can't find rmpc's lyrics_dir or MPD's music_directory")
+
+
+def mpd(command):
+    """Run one MPD command; return its records (one dict per song)."""
+    host = os.environ.get("MPD_HOST", "127.0.0.1")
+    port = int(os.environ.get("MPD_PORT", "6600"))
+    try:
+        if host.startswith("/"):
+            s = socket.socket(socket.AF_UNIX)
+            s.connect(host)
+        else:
+            s = socket.create_connection((host, port), timeout=10)
+    except OSError as e:
+        sys.exit(f"get-lyrics: can't reach MPD ({e}). Is it running?")
+    f = s.makefile("rwb")
+    f.readline()  # greeting
+    f.write(command.encode() + b"\n")
+    f.flush()
+    songs, song = [], None
+    for raw in f:
+        line = raw.decode("utf-8", "replace").rstrip("\n")
+        if line == "OK":
+            break
+        if line.startswith("ACK"):
+            sys.exit(f"get-lyrics: MPD said {line}")
+        key, _, value = line.partition(": ")
+        key = key.lower()
+        if key in ("file", "directory", "playlist"):
+            song = {"kind": key, key: value}
+            songs.append(song)
+        elif song is not None and key not in song:  # first value wins
+            song[key] = value
+    s.close()
+    return [x for x in songs if x["kind"] == "file"]
+
+
+def fetch(path, **params):
+    url = f"{API}/{path}?" + urllib.parse.urlencode({k: v for k, v in params.items() if v})
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+
+def find(song):
+    """Synced lyrics for a song, or None."""
+    artist, title = song.get("artist"), song.get("title")
+    if not artist or not title:
+        return None
+    album = song.get("album")
+    duration = song.get("duration") or song.get("time")
+    duration = round(float(duration)) if duration else None
+    hit = fetch("get", artist_name=artist, track_name=title, album_name=album, duration=duration)
+    if hit and hit.get("syncedLyrics"):
+        return hit["syncedLyrics"]
+    time.sleep(PAUSE)
+    # Fall back to a search: the closest length within 5 seconds.
+    best = None
+    for rec in fetch("search", artist_name=artist, track_name=title) or []:
+        if not rec.get("syncedLyrics"):
+            continue
+        gap = abs((rec.get("duration") or 0) - duration) if duration else 0
+        if gap <= 5 and (best is None or gap < best[0]):
+            best = (gap, rec["syncedLyrics"])
+    return best[1] if best else None
+
+
+def main():
+    args = set(sys.argv[1:])
+    if args & {"-h", "--help"}:
+        say(__doc__.strip())
+        return
+    unknown = args - {"--now", "--force"}
+    if unknown:
+        sys.exit(f"get-lyrics: unknown option {' '.join(sorted(unknown))} (try --help)")
+    force = "--force" in args
+    root = lyrics_dir()
+    songs = mpd("currentsong") if "--now" in args else mpd("listallinfo")
+    if not songs:
+        sys.exit("get-lyrics: no song" + (" is playing" if "--now" in args else "s in MPD's library"))
+
+    todo = []
+    for song in songs:
+        lrc = os.path.join(root, os.path.splitext(song["file"])[0] + ".lrc")
+        if force or not os.path.exists(lrc):
+            todo.append((song, lrc))
+    say(f"{len(songs)} song(s), {len(todo)} without lyrics. Looking them up on lrclib.net...")
+
+    found = missing = failed = 0
+    for n, (song, lrc) in enumerate(todo, 1):
+        name = f"{song.get('artist', '?')} - {song.get('title', os.path.basename(song['file']))}"
+        try:
+            text = find(song)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            say(f"[{n}/{len(todo)}] {name}: lookup failed ({e})")
+            failed += 1
+            time.sleep(PAUSE)
+            continue
+        if text:
+            header = "".join(f"[{tag}:{song[key]}]\n" for tag, key in
+                             (("ar", "artist"), ("ti", "title"), ("al", "album")) if song.get(key))
+            try:
+                os.makedirs(os.path.dirname(lrc), exist_ok=True)
+                with open(lrc, "w", encoding="utf-8") as f:
+                    f.write(header + text.rstrip("\n") + "\n")
+                found += 1
+                say(f"[{n}/{len(todo)}] {name}: saved")
+            except OSError as e:
+                failed += 1
+                say(f"[{n}/{len(todo)}] {name}: couldn't save ({e})")
+        else:
+            missing += 1
+            say(f"[{n}/{len(todo)}] {name}: no synced lyrics found")
+        time.sleep(PAUSE)
+    say(f"Done: {found} saved, {missing} not on lrclib.net, {failed} failed.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit("\nStopped. Run it again to carry on where it left off.")
