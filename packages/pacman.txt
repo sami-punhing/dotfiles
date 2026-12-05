@@ -77,3 +77,4 @@ yoshimi-standalone
 zip
 zoxide
 zram-generator
+mpdscribble

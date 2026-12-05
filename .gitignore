@@ -14,3 +14,4 @@ home/*/.config/current-wallpaper
 *.pem
 *.key
 *.env
+home/*/.config/mpdscribble/
