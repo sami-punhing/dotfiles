@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Reload Mango's config (Super+Shift+R), then Waybar: reload it when it is
-# running (signal USR2), start it when it isn't (it only starts once at login).
+# Reload Mango's config (Super+Shift+R), then Waybar and mako: reload them
+# when they are running, start them when they aren't (they only start once
+# at login, so one that failed then stays gone until this runs).
+here=$(dirname "$(readlink -f "$0")")
 mmsg dispatch reload_config >/dev/null 2>&1 || true
 if pgrep -x waybar >/dev/null; then
     pkill -USR2 -x waybar
 else
     setsid -f waybar >/dev/null 2>&1
 fi
+setsid -f "$here/notifications" >/dev/null 2>&1

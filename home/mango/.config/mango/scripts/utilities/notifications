@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Start mako, the notification popups (Mango runs this at login).
+# mako refuses to start at all when a file its config includes is missing,
+# and its colours file (~/.config/mako/colors.conf) is written by `theme`,
+# so make sure it exists first. Already running: just reload it.
+colors="$HOME/.config/mako/colors.conf"
+theme="$HOME/.local/bin/theme"
+if [[ ! -f $colors && -x $theme ]]; then
+    current=$("$theme" --current 2>/dev/null)
+    "$theme" "${current:-monochrome}" >/dev/null 2>&1
+fi
+# Last resort: an empty colours file, so mako starts with its own colours.
+[[ -f $colors ]] || { mkdir -p "${colors%/*}"; : >"$colors"; }
+if pgrep -x mako >/dev/null; then
+    exec makoctl reload
+fi
+exec mako
