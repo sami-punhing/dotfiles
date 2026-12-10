@@ -46,6 +46,26 @@ ask() {   # ask "question": true on y/yes
     [[ ${answer,,} == y || ${answer,,} == yes ]]
 }
 git_() { git -C "$repo" "$@"; }
+# git needs a name and email for every save. A fresh computer has none, so
+# take them from the GitHub account gh is signed in to (the email is
+# GitHub's private no-reply address), or fall back to the user and host name.
+ensure_identity() {
+    [[ -n $(git_ config user.email) && -n $(git_ config user.name) ]] && return 0
+    local login="" id="" name=""
+    if command -v gh >/dev/null && IFS=$'\t' read -r login id name < <(
+        gh api user --jq '[.login, (.id|tostring), (.name // "")] | @tsv' 2>/dev/null); then
+        [[ -n $login && -n $id ]] || login=""
+    fi
+    if [[ -n $login ]]; then
+        git config --global user.name "${name:-$login}"
+        git config --global user.email "$id+$login@users.noreply.github.com"
+    else
+        git config --global user.name "$USER"
+        git config --global user.email "$USER@$(uname -n).local"
+    fi
+    say "Saving as $(git config --global user.name) <$(git config --global user.email)>."
+}
+
 need_repo() { [[ -d $repo/.git ]] || fail "no git repo at $repo"; }
 home_real=$(cd "$HOME" && pwd -P)
 
@@ -392,6 +412,7 @@ cmd_save() {
     [[ -n $message ]] || message="Save $(date '+%Y-%m-%d %H:%M')"
     git_ add -A || fail "git could not add the files"
     if ! git_ diff --cached --quiet; then
+        ensure_identity
         git_ commit -q -m "$message" || fail "git could not commit"
     fi
     upload
@@ -432,6 +453,7 @@ cmd_pull() {
     # never lost and git can line them up with the incoming changes.
     if [[ -n $(git_ status --porcelain) ]]; then
         say "Saving your unsaved changes here first (not uploaded yet)."
+        ensure_identity
         git_ add -A && git_ commit -q -m "Save before pull $(date '+%Y-%m-%d %H:%M')"
     fi
     before=$(git_ rev-parse HEAD)

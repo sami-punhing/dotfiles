@@ -177,6 +177,22 @@ if [[ $HOME != /home/punhing ]]; then
     info "Saved by your next 'dots save'."
 fi
 
+# --- 4b. git identity ------------------------------------------------------------
+
+# Every `dots save` is a git commit, which needs a name and email. Take them
+# from the GitHub account gh is signed in to (GitHub's private no-reply email).
+if [[ -z $(git config --global user.email) ]]; then
+    step "Git name and email (for dots save)"
+    if IFS=$'\t' read -r gh_login gh_id gh_name < <(
+        gh api user --jq '[.login, (.id|tostring), (.name // "")] | @tsv' 2>/dev/null) && [[ -n $gh_login ]]; then
+        git config --global user.name "${gh_name:-$gh_login}"
+        git config --global user.email "$gh_id+$gh_login@users.noreply.github.com"
+        info "$(git config --global user.name) <$(git config --global user.email)>"
+    else
+        info "Not signed in to GitHub yet; dots sets it on the first save."
+    fi
+fi
+
 # --- 5. configs and theme -----------------------------------------------------
 
 step "Linking every config into your home folder"
