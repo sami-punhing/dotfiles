@@ -36,7 +36,8 @@ phone, sign in and type it (the repo is private, so the PC needs your login).
 
 `install.sh` installs everything the rice uses (Mango, the apps, AUR
 packages through yay), links every config with `dots link`, applies the
-theme, makes fish your shell and turns on the services (network, Bluetooth,
+theme, mounts the music SD card at /mnt/sd (every boot, by its UUID), makes
+fish your shell and turns on the services (network, Bluetooth,
 ly login screen, PipeWire, MPD). Then reboot and pick Mango. It is safe to
 run again and retries whatever failed; `./install.sh --help` lists options
 such as `--theme gruvbox`.

@@ -18,9 +18,11 @@
 #      /home/punhing are changed to your home folder
 #   5. links every config into ~ with `dots link` (files in the way go to
 #      ~/.dots-conflicts/) and applies the theme (Monochrome by default)
-#   6. fish as your shell, services (NetworkManager, Bluetooth, power
+#   6. finds the music SD card (the one with a Music folder) and mounts it
+#      at /mnt/sd at every boot
+#   7. fish as your shell, services (NetworkManager, Bluetooth, power
 #      profiles, ly login screen, PipeWire, MPD), zram swap
-#   7. tells you what failed, if anything, and what's left: reboot, pick
+#   8. tells you what failed, if anything, and what's left: reboot, pick
 #      Mango on the login screen
 #
 # Options:
@@ -196,6 +198,63 @@ info "Theme: $(cat "$HOME/.config/current-theme" 2>/dev/null || echo none). Chan
 mkdir -p "$HOME/Pictures/Screenshots" "$HOME/.config/mpd/playlists" "$HOME/.local/state"
 command -v xdg-user-dirs-update >/dev/null && xdg-user-dirs-update
 
+# --- 5b. music SD card ----------------------------------------------------------
+
+# MPD and rmpc read music from /mnt/sd/Music. Find the card (the partition,
+# not on the system disk, that has a Music folder at its top), and mount it
+# there at every boot by its UUID, so it works in any slot. nofail: the PC
+# still boots without the card.
+step "Music SD card (/mnt/sd)"
+mount_sd() {
+    if grep -qE '^[^#]+[[:space:]]/mnt/sd[[:space:]]' /etc/fstab; then
+        info "already in /etc/fstab."
+        sudo mount /mnt/sd 2>/dev/null
+        return 0
+    fi
+    local root_disk dev type fs found="" found_fs="" probe opts uuid
+    root_disk=$(lsblk -no PKNAME "$(findmnt -no SOURCE / | sed 's/\[.*//')" 2>/dev/null | head -1)
+    probe=$(mktemp -d)
+    while read -r dev type fs; do
+        [[ $type == part || $type == disk ]] || continue
+        [[ -n $fs && $fs != swap && $fs != crypto_LUKS && $fs != LVM2_member ]] || continue
+        [[ -n $root_disk && $(lsblk -no PKNAME "$dev" 2>/dev/null) == "$root_disk" ]] && continue
+        [[ $dev == /dev/$root_disk ]] && continue
+        if findmnt -rno TARGET "$dev" >/dev/null 2>&1; then
+            [[ -d $(findmnt -rno TARGET "$dev" | head -1)/Music ]] && { found=$dev found_fs=$fs; break; }
+            continue
+        fi
+        if sudo mount -o ro "$dev" "$probe" 2>/dev/null; then
+            [[ -d $probe/Music ]] && { found=$dev found_fs=$fs; }
+            sudo umount "$probe"
+            [[ -n $found ]] && break
+        fi
+    done < <(lsblk -rpno NAME,TYPE,FSTYPE)
+    rmdir "$probe" 2>/dev/null
+    if [[ -z $found ]]; then
+        warn "no SD card with a Music folder found; put the card in and run ./install.sh again"
+        return 0
+    fi
+    uuid=$(lsblk -no UUID "$found" | head -1)
+    [[ -n $uuid ]] || { warn "$found has no UUID; mount it by hand at /mnt/sd"; return 0; }
+    case $found_fs in
+        vfat|exfat) opts="rw,uid=$(id -u),gid=$(id -g),umask=022" ;;
+        ntfs|ntfs3) found_fs=ntfs3; opts="rw,uid=$(id -u),gid=$(id -g),umask=022" ;;
+        *) opts="rw" ;;
+    esac
+    opts="$opts,nofail,x-systemd.device-timeout=5s"
+    info "found $found ($found_fs, $(lsblk -dno SIZE "$found" | tr -d ' ')) with a Music folder."
+    sudo mkdir -p /mnt/sd
+    printf '\n# Music SD card (added by dotfiles install.sh)\nUUID=%s  /mnt/sd  %s  %s  0 0\n' \
+        "$uuid" "$found_fs" "$opts" | sudo tee -a /etc/fstab >/dev/null
+    sudo systemctl daemon-reload
+    findmnt -rno TARGET "$found" | grep -qx /mnt/sd || {
+        findmnt -rno TARGET "$found" >/dev/null 2>&1 && sudo umount "$found"
+        sudo mount /mnt/sd
+    } && info "mounted at /mnt/sd, and will be at every boot." ||
+        warn "added /mnt/sd to /etc/fstab but could not mount it now; it should mount after reboot"
+}
+mount_sd
+
 # --- 6. shell, services, swap ---------------------------------------------------
 
 if ((want_fish)) && [[ -x /usr/bin/fish && $(getent passwd "$USER" | cut -d: -f7) != /usr/bin/fish ]]; then
@@ -268,8 +327,8 @@ cat <<EOF
     - Reboot. On the login screen pick "Mango" and sign in.
     - Super+T: pick a theme. Super+Shift+R: reload Mango and Waybar.
     - Last.fm scrobbling: run lastfm-setup once.
-    - Music lives on the SD card (/mnt/sd/Music); mount it there, or edit
-      music_directory in ~/.config/mpd/mpd.conf.
+    - Music: the SD card mounts at /mnt/sd at every boot. If it wasn't found,
+      put it in and run ./install.sh again.
     - Your old copies of any files that were in the way: ~/.dots-conflicts/
     - Every day: dots sync (gets David's changes, saves yours).
 
