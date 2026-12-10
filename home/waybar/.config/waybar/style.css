@@ -20,6 +20,7 @@ window#waybar {
 #window,
 #tray,
 #custom-network-menu,
+#bluetooth,
 #pulseaudio,
 #custom-brightness,
 #battery,
@@ -33,6 +34,7 @@ color: @mango_fg;
 /* Floating separators */
 #custom-divider-left-before-clock,
 #custom-divider-left-before-tray,
+#custom-divider-right-before-bluetooth,
 #custom-divider-right-before-audio,
 #custom-divider-right-before-brightness,
 #custom-divider-right-before-power {
@@ -139,10 +141,22 @@ tooltip {
 
 /* Remove borders from modules */
 #custom-network-menu,
+#bluetooth,
 #pulseaudio,
 #custom-brightness,
 #clock,
 #custom-power,
 #custom-media {
 border: none;
+}
+
+/* Bluetooth: accent while a device is connected, dimmed while off.
+ * No Bluetooth adapter: the module hides itself. */
+#bluetooth.connected {
+color: @mango_accent;
+}
+
+#bluetooth.off,
+#bluetooth.disabled {
+color: @mango_muted;
 }

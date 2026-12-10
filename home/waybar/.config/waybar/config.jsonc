@@ -15,6 +15,8 @@
   ],
   "modules-right": [
     "custom/network-menu",
+    "custom/divider-right-before-bluetooth",
+    "bluetooth",
     "custom/divider-right-before-audio",
     "pulseaudio",
     "custom/divider-right-before-brightness",
@@ -106,6 +108,26 @@
     "tooltip": false
   },
   "custom/divider-left-before-tray": {
+    "format": " ",
+    "tooltip": false
+  },
+  "bluetooth": {
+    "format": "󰂯",
+    "format-disabled": "󰂲",
+    "format-off": "󰂲",
+    "format-on": "󰂯",
+    "format-connected": "󰂱",
+    "format-no-controller": "",
+    "tooltip": true,
+    "tooltip-format": "",
+    "tooltip-format-connected": "{device_alias}",
+    "tooltip-format-disabled": "",
+    "tooltip-format-off": "",
+    "tooltip-format-on": "",
+    "tooltip-format-no-controller": "",
+    "on-click": "'/home/punhing/.config/rofi/rofi-bluetooth.sh'"
+  },
+  "custom/divider-right-before-bluetooth": {
     "format": " ",
     "tooltip": false
   },
