@@ -15,3 +15,10 @@ home/*/.config/current-wallpaper
 *.key
 *.env
 home/*/.config/mpdscribble/
+
+# MPD's own files (database, state, log): rebuilt on every computer.
+home/*/.config/mpd/database
+home/*/.config/mpd/sticker.sql
+home/*/.config/mpd/log
+home/*/.config/mpd/pid
+home/*/.config/mpd/state

@@ -21,12 +21,25 @@ packages/    pacman.txt and aur.txt: what is installed
 
 ## On a new computer
 
+After a minimal `archinstall` (a user with sudo is enough), log in on the
+TTY and run:
+
 ```
-sudo pacman -S --needed git stow github-cli fzf
-gh auth login && gh auth setup-git
+sudo pacman -Syu --needed git github-cli
+gh auth login -h github.com -p https -w && gh auth setup-git
 git clone https://github.com/sami-punhing/dotfiles ~/dotfiles
-~/dotfiles/home/bin/.local/bin/dots link
+~/dotfiles/install.sh
 ```
+
+`gh auth login` shows a code: open https://github.com/login/device on your
+phone, sign in and type it (the repo is private, so the PC needs your login).
+
+`install.sh` installs everything the rice uses (Mango, the apps, AUR
+packages through yay), links every config with `dots link`, applies the
+theme, makes fish your shell and turns on the services (network, Bluetooth,
+ly login screen, PipeWire, MPD). Then reboot and pick Mango. It is safe to
+run again and retries whatever failed; `./install.sh --help` lists options
+such as `--theme gruvbox`.
 
 ## Themes
 
