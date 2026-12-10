@@ -282,12 +282,20 @@ enable_sys NetworkManager.service
 enable_sys bluetooth.service
 enable_sys power-profiles-daemon.service
 
-# Login screen: ly. Newer ly runs on a chosen TTY (ly@tty2), older as ly.service.
+# Login screen: ly, on tty1 (the screen the PC boots to), in place of the
+# text login there. Newer ly runs per TTY (ly@ttyN), older as ly.service.
 if unit_exists 'ly@.service'; then
-    sudo systemctl disable getty@tty2.service >/dev/null 2>&1
-    enable_sys ly@tty2.service
+    # An earlier version of this script put it on tty2, where nobody sees it.
+    if systemctl is-enabled -q ly@tty2.service 2>/dev/null; then
+        sudo systemctl disable ly@tty2.service >/dev/null 2>&1
+        sudo systemctl enable getty@tty2.service >/dev/null 2>&1
+    fi
+    sudo systemctl disable getty@tty1.service >/dev/null 2>&1
+    enable_sys ly@tty1.service
 elif unit_exists ly.service; then
     enable_sys ly.service
+else
+    warn "ly (login screen) is not installed; run: sudo pacman -S ly, then ./install.sh again"
 fi
 for dm in gdm sddm lightdm greetd; do
     systemctl is-enabled -q "$dm.service" 2>/dev/null && warn "$dm is also on; turn one off: sudo systemctl disable $dm"
