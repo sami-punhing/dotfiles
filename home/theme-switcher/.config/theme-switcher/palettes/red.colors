@@ -1,0 +1,37 @@
+# Red: warm dark brown-black with salmon accents, taken from the red sunset
+# setup David showed (his screenshot "minimal-red"). Wallpaper: the sunset
+# in ~/Pictures/Wallpapers/red/. Same names as monochrome.colors.
+# Secondary is a soft rose and tertiary a muted gold, so graphs and
+# highlights stay warm next to the salmon.
+
+primary = #FFB4A6
+on_primary = #561E16
+primary_container = #73342A
+on_primary_container = #FFDAD4
+secondary = #E7BDB6
+on_secondary = #442925
+tertiary = #DFC38C
+on_tertiary = #3E2E04
+
+error = #FF8A7A
+on_error = #561E16
+
+surface_container_lowest = #140C0B
+surface = #1A1110
+surface_container_low = #231918
+surface_container = #271D1C
+surface_container_high = #322826
+surface_container_highest = #3D3231
+
+on_surface = #F1DFDC
+on_surface_variant = #D8C2BE
+outline = #A08C89
+outline_variant = #534341
+shadow = #000000
+
+red = #FF8A7A
+green = #C4D390
+yellow = #F2B976
+blue = #A9B6D8
+magenta = #F0A8C0
+cyan = #A6CFC4

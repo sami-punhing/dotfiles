@@ -44,12 +44,13 @@ such as `--theme gruvbox`.
 
 ## Themes
 
-Four fixed colour themes: Monochrome, Gruvbox (dark), Catppuccin (Mocha) and
-Everforest (dark). Super+T opens the picker, or from a terminal:
+Five fixed colour themes: Monochrome, Gruvbox (dark), Catppuccin (Mocha),
+Everforest (dark) and Red (salmon on warm black, with a red sunset
+wallpaper). Super+T opens the picker, or from a terminal:
 
 ```
 theme                 list the themes (the active one is marked)
-theme everforest      switch (also: monochrome, gruvbox, catppuccin)
+theme red             switch (also: monochrome, gruvbox, catppuccin, everforest)
 ```
 
 A switch recolours Mango's borders, Waybar, rofi, mako, wlogout, swaylock,

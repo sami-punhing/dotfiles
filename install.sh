@@ -26,7 +26,7 @@
 #      Mango on the login screen
 #
 # Options:
-#   --theme NAME    theme to start with (monochrome, gruvbox, catppuccin, everforest)
+#   --theme NAME    theme to start with (monochrome, gruvbox, catppuccin, everforest, red)
 #   --no-fish       keep your current login shell
 #   --no-reboot     don't offer to reboot at the end
 #   -y, --yes       don't ask anything
