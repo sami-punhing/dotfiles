@@ -22,6 +22,8 @@ alias ss="paru -Ss"
 alias c="clear"
 alias r="paru -R"
 alias f="fastfetch"
+alias b="btop"
+alias m="rmpc"
 
 # Created by `pipx` on 2026-11-28 21:31:18
 set PATH $PATH /home/punhing/.local/bin
