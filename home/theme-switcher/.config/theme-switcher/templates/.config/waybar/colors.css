@@ -13,3 +13,16 @@
 @define-color mango_urgent {{colors.error.default.hex}};
 @define-color mango_bar_bg alpha({{colors.surface.default.hex}}, 0.78);
 @define-color mango_tooltip_bg alpha({{colors.surface.default.hex}}, 0.94);
+
+/* connect-panel (the Wi-Fi / Bluetooth panel) reads this file too
+ * (CONNECT_PANEL_COLOURS in mango's environment.conf), under these names. */
+@define-color surface {{colors.surface.default.hex}};
+@define-color surface_container {{colors.surface_container.default.hex}};
+@define-color surface_container_high {{colors.surface_container_high.default.hex}};
+@define-color hover {{colors.surface_container_highest.default.hex}};
+@define-color on_surface {{colors.on_surface.default.hex}};
+@define-color on_surface_variant {{colors.on_surface_variant.default.hex}};
+@define-color outline_variant {{colors.outline_variant.default.hex}};
+@define-color primary {{colors.primary.default.hex}};
+@define-color on_primary {{colors.on_primary.default.hex}};
+@define-color error {{colors.error.default.hex}};

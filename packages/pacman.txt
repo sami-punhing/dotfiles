@@ -3,6 +3,7 @@ adw-gtk-theme
 baobab
 base
 base-devel
+bluez
 bluez-utils
 brightnessctl
 btop
@@ -18,6 +19,8 @@ github-cli
 gparted
 grim
 gthumb
+gtk4
+gtk4-layer-shell
 intel-ucode
 kate
 kitty
@@ -32,6 +35,7 @@ mesa
 mkinitcpio
 mpd
 mpd-mpris
+mpdscribble
 nano
 networkmanager
 nwg-look
@@ -77,4 +81,3 @@ yoshimi-standalone
 zip
 zoxide
 zram-generator
-mpdscribble

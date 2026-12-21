@@ -14,7 +14,7 @@
     "custom/media"
   ],
   "modules-right": [
-    "custom/network-menu",
+    "network",
     "custom/divider-right-before-bluetooth",
     "bluetooth",
     "custom/divider-right-before-audio",
@@ -43,12 +43,19 @@
     "icon-size": 16,
     "spacing": 6
   },
-  "custom/network-menu": {
-    "exec": "'/home/punhing/.config/mango/scripts/utilities/network' status",
-    "interval": 10,
-    "max-length": 20,
-    "on-click": "'/home/punhing/.config/mango/scripts/utilities/network' menu",
-    "return-type": "json"
+  "network": {
+    "interval": 30,
+    "format-wifi": "{icon}",
+    "format-icons": ["󰤟", "󰤢", "󰤥", "󰤨"],
+    "format-ethernet": "󰈀",
+    "format-linked": "󰤫",
+    "format-disconnected": "󰤮",
+    "format-disabled": "󰤭",
+    "tooltip-format-wifi": "{essid} ({signalStrength}%)",
+    "tooltip-format-ethernet": "Wired ({ipaddr})",
+    "tooltip-format-disconnected": "Not connected",
+    "tooltip-format-disabled": "Wi-Fi off",
+    "on-click": "/home/punhing/.local/bin/connect-panel wifi"
   },
   "pulseaudio": {
     "format": "{icon} {volume}%",
@@ -125,7 +132,7 @@
     "tooltip-format-off": "",
     "tooltip-format-on": "",
     "tooltip-format-no-controller": "",
-    "on-click": "'/home/punhing/.config/rofi/rofi-bluetooth.sh'"
+    "on-click": "/home/punhing/.local/bin/connect-panel bluetooth"
   },
   "custom/divider-right-before-bluetooth": {
     "format": " ",

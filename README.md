@@ -69,3 +69,24 @@ reload; GTK and Qt apps change when reopened.
 After the first `dots pull` with the switcher, run `theme monochrome` once so
 the colour files exist again. Needs `adw-gtk-theme` (GTK 3 apps follow the
 colours) and `qt6ct` (Qt apps), both in `packages/pacman.txt`.
+
+## Wi-Fi and Bluetooth panel
+
+`connect-panel` (in `home/bin/.local/bin/`, a copy of David's) drops down
+under the bar, top right: networks and devices update live, passwords are
+typed in place, and the ⋯ button on a saved one has its options (Forget,
+Auto-connect, details).
+
+```
+connect-panel wifi        Wi-Fi panel     (Super+Shift+W, or click the bar's Wi-Fi icon)
+connect-panel bluetooth   Bluetooth panel (Super+B, or click the bar's Bluetooth icon)
+connect-panel wifi --demo made-up networks and devices, to try the look
+```
+
+Run the same command again, press Esc or click outside to close it. Its
+colours come from `~/.config/waybar/colors.css` (the theme writes it; the
+path is set as `CONNECT_PANEL_COLOURS` in mango's `environment.conf`), so it
+follows theme switches. Needs `python-gobject`, `gtk4`, `gtk4-layer-shell`,
+NetworkManager and BlueZ (all in `packages/pacman.txt`). Earbud controls
+(battery, noise control) only show with `budslink-git` from the AUR, which
+isn't installed. Check it with `bash tests/connect-panel-test.sh`.

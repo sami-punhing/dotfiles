@@ -19,7 +19,7 @@ window#waybar {
 #workspaces,
 #window,
 #tray,
-#custom-network-menu,
+#network,
 #bluetooth,
 #pulseaudio,
 #custom-brightness,
@@ -140,7 +140,7 @@ tooltip {
 }
 
 /* Remove borders from modules */
-#custom-network-menu,
+#network,
 #bluetooth,
 #pulseaudio,
 #custom-brightness,
@@ -150,13 +150,22 @@ tooltip {
 border: none;
 }
 
-/* Bluetooth: accent while a device is connected, dimmed while off.
+/* Bluetooth and Wi-Fi: accent while connected, dimmed while off.
  * No Bluetooth adapter: the module hides itself. */
-#bluetooth.connected {
+#bluetooth.connected,
+#network.wifi,
+#network.ethernet {
 color: @mango_accent;
 }
 
 #bluetooth.off,
-#bluetooth.disabled {
+#bluetooth.disabled,
+#network.disconnected,
+#network.disabled {
 color: @mango_muted;
+}
+
+/* The Wi-Fi fan glyph is narrow: a little more room on its right. */
+#network {
+padding-right: 10px;
 }

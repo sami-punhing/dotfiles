@@ -22,3 +22,6 @@ home/*/.config/mpd/sticker.sql
 home/*/.config/mpd/log
 home/*/.config/mpd/pid
 home/*/.config/mpd/state
+
+# Python bytecode.
+__pycache__/
