@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# caffeine: stop the screen from locking by itself.
+# caffeine: stop the screen from locking by itself using systemd-inhibit.
 #
-#   caffeine toggle              flip on/off (Super+Shift+C)
-#   caffeine toggle true|false   switch on or off (the SwayNC button)
+#   caffeine toggle              flip on/off
+#   caffeine toggle true|false   switch on or off (for SwayNC/Waybar)
 #   caffeine status              print on or off
-#   caffeine swaync              print true or false (the SwayNC button)
-#
-# hypridle is what locks the screen after 5 minutes idle. Caffeine "on" simply
-# means hypridle is not running; "off" starts it again. Nothing is saved, so
-# after a log-in Mango starts hypridle and caffeine is off.
+#   caffeine swaync              print true or false (for SwayNC)
 set -euo pipefail
 
+# Unique tag to identify our specific inhibitor process
+TAG="caffeine-inhibit-lock"
+
 status() {
-    if pgrep -x hypridle >/dev/null 2>&1; then echo off; else echo on; fi
+    if pgrep -f "$TAG" >/dev/null 2>&1; then echo on; else echo off; fi
 }
 
 case ${1:-} in
@@ -32,11 +31,14 @@ case ${1:-} in
             exit 1
         fi
         if [[ $want == true ]]; then
-            pkill -x hypridle || true
-            notify-send "Caffeine" "󰅶 On: the screen will not lock by itself." || true
-        elif [[ $(status) == on ]]; then
-            setsid -f hypridle >/dev/null 2>&1
-            notify-send "Caffeine" "󰛊 Off: the screen locks after 5 minutes idle." || true
+            if [[ $(status) == off ]]; then
+                # Start an infinite sleep wrapped in an idle inhibitor
+                setsid -f systemd-inhibit --what=idle --who="Caffeine" --why="User requested caffeine mode" bash -c "exec -a $TAG sleep infinity" >/dev/null 2>&1
+            fi
+            notify-send "Caffeine" "   On: the screen will not lock by itself." || true
+        else
+            pkill -f "$TAG" || true
+            notify-send "Caffeine" "   Off: the screen locks normally." || true
         fi
         ;;
     *)
