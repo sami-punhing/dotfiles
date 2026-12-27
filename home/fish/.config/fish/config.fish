@@ -27,3 +27,6 @@ alias m="rmpc"
 
 # Created by `pipx` on 2026-11-28 21:31:18
 set PATH $PATH /home/punhing/.local/bin
+
+# opencode
+fish_add_path /home/punhing/.opencode/bin
